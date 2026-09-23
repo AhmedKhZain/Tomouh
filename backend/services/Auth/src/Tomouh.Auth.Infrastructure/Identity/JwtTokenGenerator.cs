@@ -13,13 +13,15 @@ namespace Tomouh.Auth.Infrastructure.Identity;
 public class JwtGenerator : IJwtGenerator
 {
     private readonly JwtOptions _jwtOptions;
+    private readonly IJwtKeyProvider _keyProvider;
 
-    public JwtGenerator(IOptions<JwtOptions> jwtOptions)
+    public JwtGenerator(IOptions<JwtOptions> jwtOptions, IJwtKeyProvider keyProvider)
     {
         _jwtOptions = jwtOptions.Value;
+        _keyProvider = keyProvider;
     }
 
-    public string GenerateUserJwt(User user)
+    public async Task<string> GenerateUserJwt(User user, CancellationToken cancellationToken = default)
     {
         var claims = new List<Claim>
         {
@@ -43,22 +45,26 @@ public class JwtGenerator : IJwtGenerator
             claims.Add(new Claim(CustomClaimTypes.Permission, permission));
         }
 
-        var privateKeyFilePath = Path.Combine(AppContext.BaseDirectory, "private_key.pem");
-        var privateKeyPem = File.ReadAllText(privateKeyFilePath);
+        var activeKey = await _keyProvider.GetActiveKeyAsync(cancellationToken)
+            ?? throw new InvalidOperationException("No active JWT signing key is available for token generation.");
 
         using var ecdsa = ECDsa.Create();
-        ecdsa.ImportFromPem(privateKeyPem.ToCharArray());
+        ecdsa.ImportFromPem(activeKey.PrivateKeyPem.ToCharArray());
 
         var key = new ECDsaSecurityKey(ecdsa);
         var credentials = new SigningCredentials(key, SecurityAlgorithms.EcdsaSha256);
+        var header = new JwtHeader(credentials);
+        header["kid"] = activeKey.KeyId;
 
-        var token = new JwtSecurityToken(
+        var payload = new JwtPayload(
             issuer: _jwtOptions.Issuer,
             audience: _jwtOptions.Audience,
             claims: claims,
-            expires: DateTime.UtcNow.AddMinutes(_jwtOptions.TokenExpirationInMinutes),
-            signingCredentials: credentials
+            notBefore: DateTime.UtcNow,
+            expires: DateTime.UtcNow.AddMinutes(_jwtOptions.TokenExpirationInMinutes)
         );
+
+        var token = new JwtSecurityToken(header, payload);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }

@@ -58,7 +58,7 @@ public class RegisterWithExternalProviderCommandHandler : IRequestHandler<Regist
 
             await _userRepository.AddAsync(user, cancellationToken);
 
-            var token = _jwtTokenGenerator.GenerateUserJwt(user);
+            var token = await _jwtTokenGenerator.GenerateUserJwt(user, cancellationToken);
 
             return new AuthenticationResult(user, token).AsDone();
         }

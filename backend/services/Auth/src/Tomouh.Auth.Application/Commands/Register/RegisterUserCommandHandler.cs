@@ -40,7 +40,7 @@ public class RegisterUserCommandHandler(
             var user = userToAdd.Value;
             await _userRepository.AddAsync(user, cancellationToken);
 
-            var accessToken = _tokenGenerator.GenerateUserJwt(user);
+            var accessToken = await _tokenGenerator.GenerateUserJwt(user, cancellationToken);
 
             var refreshTokenResult = user.GenerateToken(TokenType.RefreshToken, _tokenHasher, out var refreshToken);
 

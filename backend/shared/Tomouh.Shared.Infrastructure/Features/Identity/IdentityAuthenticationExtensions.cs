@@ -15,29 +15,17 @@ public static class SharedIdentityServiceExtensions
 
     /// <summary>
     /// Registers shared JWT Authentication bearer middleware using ECDSA Public Key validation.
+    /// When a <paramref name="keyResolver"/> is supplied, validation keys are resolved per request
+    /// by key identifier (kid). Otherwise a static public_key.pem file is used.
     /// </summary>
     public static IServiceCollection AddSharedJwtAuthentication(
         this IServiceCollection services,
         IConfiguration configuration,
-        string jwtSectionPath = DefaultJwtSectionPath)
+        string jwtSectionPath = DefaultJwtSectionPath,
+        IJwtKeyResolver? keyResolver = null)
     {
         var jwtOptions = configuration.GetSection(jwtSectionPath).Get<JwtOptions>()
             ?? throw new InvalidOperationException($"JwtOptions section '{jwtSectionPath}' is missing or invalid in configuration.");
-
-        var publicKeyFilePath = Path.Combine(AppContext.BaseDirectory, "public_key.pem");
-
-        if (!File.Exists(publicKeyFilePath))
-        {
-            throw new FileNotFoundException($"Public Key file not found at: {publicKeyFilePath}. Ensure 'public_key.pem' is set to Copy to Output Directory.");
-        }
-
-        var publicKeyPem = File.ReadAllText(publicKeyFilePath);
-
-        using var ecdsa = ECDsa.Create();
-        ecdsa.ImportFromPem(publicKeyPem.ToCharArray());
-
-        var explicitParams = ecdsa.ExportParameters(false);
-        var validationKey = new ECDsaSecurityKey(ECDsa.Create(explicitParams));
 
         services.AddAuthentication(options =>
         {
@@ -53,10 +41,34 @@ public static class SharedIdentityServiceExtensions
                 ValidateAudience = true,
                 ValidAudience = jwtOptions.Audience,
                 ValidateIssuerSigningKey = true,
-                IssuerSigningKey = validationKey,
                 ValidateLifetime = true,
                 ClockSkew = TimeSpan.Zero
             };
+
+            if (keyResolver is not null)
+            {
+                options.TokenValidationParameters.IssuerSigningKeyResolver = (token, securityToken, kid, validationParameters) =>
+                {
+                    var descriptors = keyResolver.ResolveKeys(kid);
+
+                    return descriptors
+                        .Select(d => BuildValidationKey(d.PublicKeyPem))
+                        .ToList();
+                };
+            }
+            else
+            {
+                var publicKeyFilePath = Path.Combine(AppContext.BaseDirectory, "public_key.pem");
+
+                if (!File.Exists(publicKeyFilePath))
+                {
+                    throw new FileNotFoundException($"Public Key file not found at: {publicKeyFilePath}. Ensure 'public_key.pem' is set to Copy to Output Directory.");
+                }
+
+                var publicKeyPem = File.ReadAllText(publicKeyFilePath);
+
+                options.TokenValidationParameters.IssuerSigningKey = BuildValidationKey(publicKeyPem);
+            }
         });
 
         return services;
@@ -71,5 +83,14 @@ public static class SharedIdentityServiceExtensions
         services.AddScoped<CurrentUser>(sp => sp.GetRequiredService<ICurrentUserProvider>().GetCurrentUser());
 
         return services;
+    }
+
+    private static SecurityKey BuildValidationKey(string publicKeyPem)
+    {
+        using var ecdsa = ECDsa.Create();
+        ecdsa.ImportFromPem(publicKeyPem.ToCharArray());
+
+        var explicitParams = ecdsa.ExportParameters(false);
+        return new ECDsaSecurityKey(ECDsa.Create(explicitParams));
     }
 }

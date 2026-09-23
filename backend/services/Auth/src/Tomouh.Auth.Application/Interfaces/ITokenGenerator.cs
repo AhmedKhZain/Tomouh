@@ -4,5 +4,5 @@ namespace Tomouh.Auth.Application.Interfaces;
 
 public interface IJwtGenerator
 {
-    string GenerateUserJwt(User user);
+    Task<string> GenerateUserJwt(User user, CancellationToken cancellationToken = default);
 }

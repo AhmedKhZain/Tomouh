@@ -51,7 +51,7 @@ public class LoginQueryHandler(
                     new TFANeededAuthenticationResult(user)).AsPartial();
             }
 
-            var token = _tokenGenerator.GenerateUserJwt(user);
+            var token = await _tokenGenerator.GenerateUserJwt(user, cancellationToken);
 
             var refreshTokenCreationResult = user.GenerateToken(TokenType.RefreshToken, _tokenHasher, out var refreshToken);
 

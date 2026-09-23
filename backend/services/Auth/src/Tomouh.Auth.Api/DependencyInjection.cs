@@ -13,8 +13,6 @@ public static class DependencyInjection
 
         services.AddHttpContextAccessor();
 
-
-
         services.AddOpenApi();
 
         services.AddEndpointsApiExplorer();

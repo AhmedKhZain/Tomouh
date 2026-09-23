@@ -52,7 +52,7 @@ public sealed class LoginWithExternalProviderQueryHandler(
             }
 
             // Generate Access Token
-            var token = _jwtTokenGenerator.GenerateUserJwt(user);
+            var token = await _jwtTokenGenerator.GenerateUserJwt(user, cancellationToken);
 
             // Generate & persist Refresh Token
             var refreshTokenCreationResult = user.GenerateToken(TokenType.RefreshToken, _tokenHasher, out var refreshToken);

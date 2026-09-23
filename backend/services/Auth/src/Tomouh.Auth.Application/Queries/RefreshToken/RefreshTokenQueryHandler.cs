@@ -64,7 +64,7 @@ public class RefreshTokenQueryHandler(
 
             await _tokenRepository.UpdateAsync(tokenEntity, cancellationToken);
 
-            var newAccessToken = _tokenGenerator.GenerateUserJwt(user);
+            var newAccessToken = await _tokenGenerator.GenerateUserJwt(user, cancellationToken);
 
             var newRefreshTokenResult = user.GenerateToken(TokenType.RefreshToken, _tokenHasher, out var newRefreshToken);
             if (newRefreshTokenResult.IsFailure)

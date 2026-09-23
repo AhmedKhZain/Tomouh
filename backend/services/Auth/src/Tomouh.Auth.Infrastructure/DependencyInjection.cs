@@ -1,8 +1,6 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.IdentityModel.Tokens;
 using MongoDB.Driver;
-using System.Security.Cryptography;
 using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Auth.Infrastructure.ExternalAuth;
@@ -29,28 +27,39 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         InfrastructureJsonRegistry.RegisterConverters();
+
+        var mongoClient = new MongoClient(configuration.GetConnectionString("MongoDb"));
+
+        var databaseName = configuration["MongoDb:DatabaseName"];
+        if (string.IsNullOrWhiteSpace(databaseName))
+        {
+            databaseName = "TomouhAuth";
+        }
+
+        var jwtKeyResolver = new JwtKeyResolver(mongoClient, databaseName);
+
         services
-            .AddAuthDatabases(configuration)
+            .AddAuthDatabases(mongoClient, databaseName)
             .AddAuthRepositories()
             .AddExternalAuthProviders(configuration)
             .AddPasswordAndTokenHashing(configuration)
-            .AddJwtSigningToken(configuration)
-            .AddSharedInfrastructure(configuration);
+            .AddJwtSigningKey(configuration)
+            .AddKeyRotation()
+            .AddSharedInfrastructure(configuration, jwtKeyResolver);
 
         return services;
     }
 
     private static IServiceCollection AddAuthDatabases(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IMongoClient mongoClient,
+        string databaseName)
     {
-        services.AddSingleton<IMongoClient>(sp =>
-            new MongoClient(configuration.GetConnectionString("MongoDb")));
+        services.AddSingleton<IMongoClient>(mongoClient);
 
         services.AddScoped<IMongoDatabase>(sp =>
         {
-            var client = sp.GetRequiredService<IMongoClient>();
-            return client.GetDatabase(configuration["MongoDb:DatabaseName"]);
+            return mongoClient.GetDatabase(databaseName);
         });
 
         services.AddScoped<AuthContext>();
@@ -64,6 +73,7 @@ public static class DependencyInjection
     {
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IUserTokenRepository, UserTokenRepository>();
+        services.AddScoped<IJwtKeyRepository, JwtKeyRepository>();
         services.AddScoped<INotificationLogRepository, NotificationLogRepository>();
 
         return services;
@@ -100,41 +110,38 @@ public static class DependencyInjection
         return services;
     }
 
-    private static IServiceCollection AddJwtSigningToken(
+    private static IServiceCollection AddJwtSigningKey(
         this IServiceCollection services,
         IConfiguration configuration)
     {
         services.Configure<JwtOptions>(
             configuration.GetSection("AuthenticationSettings:JwtSettings"));
 
-        var privateKeyFilePath = Path.Combine(AppContext.BaseDirectory, "private_key.pem");
+        services.Configure<JwtKeyRotationOptions>(
+            configuration.GetSection($"AuthenticationSettings:{JwtKeyRotationOptions.SectionName}"));
 
-        if (!File.Exists(privateKeyFilePath))
-        {
-            throw new FileNotFoundException($"Private Key file not found at: {privateKeyFilePath}. Ensure 'private_key.pem' is set to Copy to Output Directory.");
-        }
-
-        var privateKeyPem = File.ReadAllText(privateKeyFilePath);
-
-        var ecdsa = ECDsa.Create();
-        ecdsa.ImportFromPem(privateKeyPem.ToCharArray());
-
-        var signingKey = new ECDsaSecurityKey(ecdsa);
-        services.AddSingleton(signingKey);
-
+        services.AddSingleton<IJwtKeyProvider, JwtKeyProvider>();
         services.AddScoped<IJwtGenerator, JwtGenerator>();
+
+        return services;
+    }
+
+    private static IServiceCollection AddKeyRotation(this IServiceCollection services)
+    {
+        services.AddHostedService<JwtKeyRotationBackgroundService>();
 
         return services;
     }
 
     private static IServiceCollection AddSharedInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IJwtKeyResolver jwtKeyResolver)
     {
         services.AddCaching(configuration);
         services.AddEmailServices(configuration);
         services.AddSharedCurrentUserProvider();
-        services.AddSharedJwtAuthentication(configuration);
+        services.AddSharedJwtAuthentication(configuration, keyResolver: jwtKeyResolver);
 
         return services;
     }

@@ -1,6 +1,4 @@
-using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
-using MongoDB.Bson.Serialization.Serializers;
 using MongoDB.Driver;
 using Tomouh.Auth.Domain.Entities;
 using Tomouh.Shared.Infrastructure.Features.Persistence;
@@ -11,7 +9,7 @@ public class UserTokenMongoConfiguration : IMongoMappingConfiguration
 {
     public static void Configure()
     {
-        BsonSerializer.TryRegisterSerializer(typeof(Guid), new GuidSerializer(GuidRepresentation.Standard));
+        //BsonSerializer.TryRegisterSerializer(typeof(Guid), new GuidSerializer(GuidRepresentation.Standard));
 
         if (!BsonClassMap.IsClassMapRegistered(typeof(UserToken)))
             BsonClassMap.RegisterClassMap<UserToken>(cm =>

@@ -15,7 +15,7 @@ public class UserMongoConfiguration : IMongoMappingConfiguration
 {
     public static void Configure()
     {
-        BsonSerializer.TryRegisterSerializer(typeof(Guid), new GuidSerializer(GuidRepresentation.Standard));
+        //BsonSerializer.TryRegisterSerializer(typeof(Guid), new GuidSerializer(GuidRepresentation.Standard));
         BsonSerializer.TryRegisterSerializer(typeof(AccountMetadataType), new EnumSerializer<AccountMetadataType>(BsonType.String));
 
         RegisterBaseMaps();
