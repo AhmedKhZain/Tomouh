@@ -4,6 +4,8 @@ using Tomouh.Auth.Domain.Enums;
 using Tomouh.Auth.Domain.Events;
 using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Auth.Domain.ValueObjects;
+using Tomouh.Shared.Contracts.Auth;
+using Tomouh.Shared.Contracts.Common;
 using Tomouh.Shared.Kernel.AuditLogs;
 using Tomouh.Shared.Kernel.BaseTypes;
 using Tomouh.Shared.Kernel.ResultOf;
@@ -92,6 +94,12 @@ public class User : AuditableAggregateRoot<Guid>
             return passwordResult.Errors;
         }
 
+        user.AddIntegrationEvent(new UserCreatedEvent(
+            UserId: user.Id,
+            ShowName: user.Name.ShowName,
+            FullName: user.FullName,
+            Email: user.MainEmail.Email
+        ));
         return user;
     }
 
@@ -115,7 +123,7 @@ public class User : AuditableAggregateRoot<Guid>
 
         var externalLogin = ExternalLogin.Create(provider, subjectId);
 
-        return new User(
+        var user = new User(
             showName: effectiveShowName,
             firstName: trimmedFirstName,
             lastName: trimmedLastName,
@@ -123,6 +131,15 @@ public class User : AuditableAggregateRoot<Guid>
             profilePhotoPath: profilePhotoPath,
             initialExternalLogin: externalLogin
         );
+
+        user.AddIntegrationEvent(new UserCreatedEvent(
+            UserId: user.Id,
+            ShowName: user.Name.ShowName,
+            FullName: user.FullName,
+            Email: user.MainEmail.Email
+        ));
+
+        return user;
     }
     [JsonIgnore]
     public bool CanRemoveLastLogin => !string.IsNullOrWhiteSpace(_passwordHash) || _externalLogins.Count > 1;
@@ -492,6 +509,14 @@ public class User : AuditableAggregateRoot<Guid>
 
         MainEmail = new EmailStatus(MainEmail.Email, true, DateTime.UtcNow);
         AddIntegrationEvent(new AuditLogedEvent(audit));
+        AddIntegrationEvent(new UserTokenCreatedEvent(
+            UserId: Id,
+            UserEmail: MainEmail.Email,
+            ShowName: Name.ShowName,
+            PlainToken: tokenValue,
+            TokenType: Enum.Parse<CommmonTokenType>(token.TokenType.Name),
+            ExpiresAt: DateTime.UtcNow.Add(token.TokenType.Expiration)
+        ));
         MarkUpdated();
         return Done.Default;
     }
@@ -520,7 +545,7 @@ public class User : AuditableAggregateRoot<Guid>
             UserEmail: MainEmail.Email,
             ShowName: Name.ShowName,
             PlainToken: plainToken,
-            TokenType: tokenType,
+            TokenType: Enum.Parse<CommmonTokenType>(tokenEntity.TokenType.Name),
             ExpiresAt: expiresAt
         ));
 
@@ -530,7 +555,7 @@ public class User : AuditableAggregateRoot<Guid>
     /// <summary>
     /// Updates the core profile values for the user account entity. Resets email confirmation state if updated.
     /// </summary>
-    public ResultOf<Done> UpdateUserData(
+    public void UpdateUserData(
         string? showName = null,
         string? firstName = null,
         string? lastName = null,
@@ -557,8 +582,14 @@ public class User : AuditableAggregateRoot<Guid>
 
         MarkUpdated();
         AddIntegrationEvent(new AuditLogedEvent(audit));
+        AddIntegrationEvent(new UserDataUpdated(
+            UserId: Id,
+            ShowName: Name.ShowName,
+            FirstName: Name.FirstName,
+            LastName: Name.LastName,
+            Email: MainEmail.Email
+        ));
 
-        return Done.Default;
     }
     /// <summary>
     /// Modifies the Two-Factor Authentication state flag for the identity record.

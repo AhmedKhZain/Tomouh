@@ -22,16 +22,13 @@ public class UpdateUserDataCommandHandler(
                 return AuthenticationErrors.UserNotFound;
             }
 
-            var updateResult = user.UpdateUserData(
+            user.UpdateUserData(
                 showName: request.ShowName,
                 firstName: request.FirstName,
                 lastName: request.LastName,
                 email: request.Email);
 
-            if (updateResult.IsFailure)
-            {
-                return updateResult.Errors!;
-            }
+
 
             await _userRepository.UpdateAsync(user, cancellationToken);
 

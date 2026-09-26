@@ -12,6 +12,7 @@ using Tomouh.Auth.Infrastructure.Persistence.Repositories;
 using Tomouh.Shared.Infrastructure.Features.Cache;
 using Tomouh.Shared.Infrastructure.Features.Email;
 using Tomouh.Shared.Infrastructure.Features.Identity;
+using Tomouh.Shared.Infrastructure.Features.Persistence;
 using Tomouh.Shared.Infrastructure.OptionsModels;
 using Tomouh.Shared.Kernel.Features;
 
@@ -28,43 +29,30 @@ public static class DependencyInjection
     {
         InfrastructureJsonRegistry.RegisterConverters();
 
-        var mongoClient = new MongoClient(configuration.GetConnectionString("MongoDb"));
-
         var databaseName = configuration["MongoDb:DatabaseName"];
         if (string.IsNullOrWhiteSpace(databaseName))
         {
             databaseName = "TomouhAuth";
         }
 
-        var jwtKeyResolver = new JwtKeyResolver(mongoClient, databaseName);
-
         services
-            .AddAuthDatabases(mongoClient, databaseName)
+            .AddAuthDatabases(configuration)
             .AddAuthRepositories()
             .AddExternalAuthProviders(configuration)
-            .AddPasswordAndTokenHashing(configuration)
-            .AddJwtSigningKey(configuration)
+            .AddHashers(configuration)
+            .AddJwtSigningKey(configuration, databaseName)
             .AddKeyRotation()
-            .AddSharedInfrastructure(configuration, jwtKeyResolver);
+            .AddSharedInfrastructure(configuration);
 
         return services;
     }
 
     private static IServiceCollection AddAuthDatabases(
         this IServiceCollection services,
-        IMongoClient mongoClient,
-        string databaseName)
+        IConfiguration configuration)
     {
-        services.AddSingleton<IMongoClient>(mongoClient);
+        services.AddLocalNoSqlUnitOfWorkImplementation<AuthContext>(configuration);
 
-        services.AddScoped<IMongoDatabase>(sp =>
-        {
-            return mongoClient.GetDatabase(databaseName);
-        });
-
-        services.AddScoped<AuthContext>();
-
-        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<AuthContext>());
 
         return services;
     }
@@ -97,7 +85,7 @@ public static class DependencyInjection
         return services;
     }
 
-    private static IServiceCollection AddPasswordAndTokenHashing(
+    private static IServiceCollection AddHashers(
         this IServiceCollection services,
         IConfiguration configuration)
     {
@@ -112,7 +100,8 @@ public static class DependencyInjection
 
     private static IServiceCollection AddJwtSigningKey(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        string databaseName)
     {
         services.Configure<JwtOptions>(
             configuration.GetSection("AuthenticationSettings:JwtSettings"));
@@ -122,6 +111,9 @@ public static class DependencyInjection
 
         services.AddSingleton<IJwtKeyProvider, JwtKeyProvider>();
         services.AddScoped<IJwtGenerator, JwtGenerator>();
+
+        services.AddSingleton<IJwtKeyResolver>(sp =>
+            new JwtKeyResolver(sp.GetRequiredService<IMongoClient>(), databaseName));
 
         return services;
     }
@@ -135,13 +127,12 @@ public static class DependencyInjection
 
     private static IServiceCollection AddSharedInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration,
-        IJwtKeyResolver jwtKeyResolver)
+        IConfiguration configuration)
     {
         services.AddCaching(configuration);
         services.AddEmailServices(configuration);
         services.AddSharedCurrentUserProvider();
-        services.AddSharedJwtAuthentication(configuration, keyResolver: jwtKeyResolver);
+        services.AddSharedJwtAuthentication(configuration);
 
         return services;
     }

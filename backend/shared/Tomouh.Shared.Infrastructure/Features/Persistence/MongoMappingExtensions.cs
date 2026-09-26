@@ -1,8 +1,7 @@
-﻿using MongoDB.Driver;
+using MongoDB.Driver;
 using System.Reflection;
-using Tomouh.Shared.Infrastructure.Features.Persistence;
 
-namespace Tomouh.Auth.Infrastructure.Persistence;
+namespace Tomouh.Shared.Infrastructure.Features.Persistence;
 
 public static class MongoMappingExtensions
 {
@@ -44,8 +43,4 @@ public static class MongoMappingExtensions
             .Where(t => typeof(IMongoMappingConfiguration).IsAssignableFrom(t)
                      && t is { IsClass: true, IsAbstract: false });
     }
-
-
-
-
 }

@@ -14,15 +14,15 @@ public static class SharedIdentityServiceExtensions
     private const string DefaultJwtSectionPath = "AuthenticationSettings:JwtSettings";
 
     /// <summary>
-    /// Registers shared JWT Authentication bearer middleware using ECDSA Public Key validation.
-    /// When a <paramref name="keyResolver"/> is supplied, validation keys are resolved per request
-    /// by key identifier (kid). Otherwise a static public_key.pem file is used.
+    /// Registers JWT Bearer authentication middleware using ECDSA Public Key validation.
+    /// When an <see cref="IJwtKeyResolver"/> is registered in the service collection, validation
+    /// keys are resolved per request by key identifier (kid). Otherwise a static public_key.pem
+    /// file is used as a fallback.
     /// </summary>
     public static IServiceCollection AddSharedJwtAuthentication(
         this IServiceCollection services,
         IConfiguration configuration,
-        string jwtSectionPath = DefaultJwtSectionPath,
-        IJwtKeyResolver? keyResolver = null)
+        string jwtSectionPath = DefaultJwtSectionPath)
     {
         var jwtOptions = configuration.GetSection(jwtSectionPath).Get<JwtOptions>()
             ?? throw new InvalidOperationException($"JwtOptions section '{jwtSectionPath}' is missing or invalid in configuration.");
@@ -32,44 +32,44 @@ public static class SharedIdentityServiceExtensions
             options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
             options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
         })
-        .AddJwtBearer(options =>
+        .AddJwtBearer();
+
+        var hasKeyResolver = services.Any(d => d.ServiceType == typeof(IJwtKeyResolver));
+
+        if (hasKeyResolver)
         {
-            options.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuer = true,
-                ValidIssuer = jwtOptions.Issuer,
-                ValidateAudience = true,
-                ValidAudience = jwtOptions.Audience,
-                ValidateIssuerSigningKey = true,
-                ValidateLifetime = true,
-                ClockSkew = TimeSpan.Zero
-            };
-
-            if (keyResolver is not null)
-            {
-                options.TokenValidationParameters.IssuerSigningKeyResolver = (token, securityToken, kid, validationParameters) =>
+            services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+                .Configure<IJwtKeyResolver>((options, keyResolver) =>
                 {
-                    var descriptors = keyResolver.ResolveKeys(kid);
+                    options.TokenValidationParameters = BuildValidationParameters(jwtOptions);
+                    options.TokenValidationParameters.IssuerSigningKeyResolver = (token, securityToken, kid, validationParameters) =>
+                    {
+                        var descriptors = keyResolver.ResolveKeys(kid);
 
-                    return descriptors
-                        .Select(d => BuildValidationKey(d.PublicKeyPem))
-                        .ToList();
-                };
-            }
-            else
+                        return descriptors
+                            .Select(d => BuildValidationKey(d.PublicKeyPem))
+                            .ToList();
+                    };
+                });
+        }
+        else
+        {
+            var publicKeyFilePath = Path.Combine(AppContext.BaseDirectory, "public_key.pem");
+
+            if (!File.Exists(publicKeyFilePath))
             {
-                var publicKeyFilePath = Path.Combine(AppContext.BaseDirectory, "public_key.pem");
-
-                if (!File.Exists(publicKeyFilePath))
-                {
-                    throw new FileNotFoundException($"Public Key file not found at: {publicKeyFilePath}. Ensure 'public_key.pem' is set to Copy to Output Directory.");
-                }
-
-                var publicKeyPem = File.ReadAllText(publicKeyFilePath);
-
-                options.TokenValidationParameters.IssuerSigningKey = BuildValidationKey(publicKeyPem);
+                throw new FileNotFoundException($"Public Key file not found at: {publicKeyFilePath}. Ensure 'public_key.pem' is set to Copy to Output Directory.");
             }
-        });
+
+            var publicKeyPem = File.ReadAllText(publicKeyFilePath);
+
+            services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+                .Configure(options =>
+                {
+                    options.TokenValidationParameters = BuildValidationParameters(jwtOptions);
+                    options.TokenValidationParameters.IssuerSigningKey = BuildValidationKey(publicKeyPem);
+                });
+        }
 
         return services;
     }
@@ -83,6 +83,20 @@ public static class SharedIdentityServiceExtensions
         services.AddScoped<CurrentUser>(sp => sp.GetRequiredService<ICurrentUserProvider>().GetCurrentUser());
 
         return services;
+    }
+
+    private static TokenValidationParameters BuildValidationParameters(JwtOptions jwtOptions)
+    {
+        return new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtOptions.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwtOptions.Audience,
+            ValidateIssuerSigningKey = true,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.Zero
+        };
     }
 
     private static SecurityKey BuildValidationKey(string publicKeyPem)

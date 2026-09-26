@@ -2,6 +2,7 @@ using Scalar.AspNetCore;
 using Tomouh.Auth.Application;
 using Tomouh.Auth.Infrastructure;
 using Tomouh.Auth.Infrastructure.Persistence;
+using Tomouh.Shared.Infrastructure.Features.Persistence;
 
 namespace Tomouh.Auth.Api;
 
@@ -21,7 +22,7 @@ public class Program
 
         var app = builder.Build();
 
-        await app.UseMongoInitializationAsync();
+        await app.UseSharedMongoInitializationAsync(typeof(Tomouh.Auth.Infrastructure.DependencyInjection).Assembly);
 
 
         if (app.Environment.IsDevelopment())

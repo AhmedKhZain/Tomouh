@@ -1,6 +1,6 @@
 ﻿using Tomouh.Shared.Kernel.AuditLogs;
 using Tomouh.Shared.Kernel.BaseTypes;
 
-namespace Tomouh.Auth.Domain.Events;
+namespace Tomouh.Shared.Contracts.Common;
 
 public record AuditLogedEvent(AuditLog Audit) : IIntegrationEvent;
