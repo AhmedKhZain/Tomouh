@@ -1,13 +1,14 @@
 using MediatR;
+using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Domain.Enums;
 using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 
 namespace Tomouh.Auth.Application.Commands.ForgotPassword;
 
 public class ForgotPasswordCommandHandler(
     IUserRepository _userRepository,
+    IUserTokenRepository _tokenRepository,
     ITokenHasher _tokenHasher)
         : IRequestHandler<ForgotPasswordCommand, ResultOf<Done>>
 {
@@ -15,7 +16,7 @@ public class ForgotPasswordCommandHandler(
     {
         try
         {
-            var user = await _userRepository.GetByEmailAsync(request.Email, cancellationToken);
+            var user = await _userRepository.GetByEmailAsync(request.Email, cancellationToken: cancellationToken);
             if (user == null)
             {
                 return Done.Default;
@@ -25,7 +26,9 @@ public class ForgotPasswordCommandHandler(
                 hasher: _tokenHasher,
                 out var token);
             if (tokenCreationResult.IsFailure)
-                return tokenCreationResult.Errors;
+                return tokenCreationResult.Error!;
+
+            await _tokenRepository.AddAsync(tokenCreationResult.Value, cancellationToken: cancellationToken);
 
             return Done.Default;
         }

@@ -1,5 +1,7 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
+using Tomouh.Auth.Application.Common;
 using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Contracts.Responses;
 using Tomouh.Auth.Domain.Entities;
@@ -8,7 +10,6 @@ using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Shared.Kernel.Extensions;
 using Tomouh.Shared.Kernel.Features;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 using static Tomouh.Auth.Application.Common.AuthenticationCommon;
 
 namespace Tomouh.Auth.Application.Queries.Login;
@@ -19,14 +20,17 @@ public class LoginQueryHandler(
     ITokenHasher _tokenHasher,
     ICacheService _cacheService,
     IUserTokenRepository _tokenRepository,
-    IHttpContextAccessor _contextAccessor)
+    IHttpContextAccessor _contextAccessor,
+    IOptions<AuthenticationOptions> authenticationOptions)
         : IRequestHandler<LoginQuery, ResultOf<AuthenticationResult>>
 {
+    private readonly AuthenticationOptions _authenticationOptions = authenticationOptions.Value;
+
     public async Task<ResultOf<AuthenticationResult>> Handle(LoginQuery query, CancellationToken cancellationToken)
     {
         try
         {
-            var user = await _cacheService.GetAsync<User>(cacheKey: UserOptimisticLoadingCachePrefix + query.Email);
+            var user = await _cacheService.GetAsync<User>(cacheKey: _authenticationOptions.UserOptimisticLoadingCachePrefix + query.Email);
 
             if (user is null)
                 return AuthenticationErrors.SomethingGoesWrongEnterEmailAgain;
@@ -34,7 +38,7 @@ public class LoginQueryHandler(
             var passwordCheckResult = user.IsCorrectPasswordHash(query.Password, _passwordHasher);
 
             if (passwordCheckResult.IsFailure)
-                return passwordCheckResult.Errors!;
+                return passwordCheckResult.Error!;
 
             var isPasswordCorrect = passwordCheckResult.Value;
 
@@ -45,7 +49,7 @@ public class LoginQueryHandler(
             {
                 var tfaCreateResult = user.GenerateToken(TokenType.TwoFactorAuthentication, _tokenHasher, out var tfaToken);
                 if (tfaCreateResult.IsFailure)
-                    return tfaCreateResult.Errors!;
+                    return tfaCreateResult.Error!;
 
                 return ((AuthenticationResult)
                     new TFANeededAuthenticationResult(user)).AsPartial();
@@ -56,20 +60,20 @@ public class LoginQueryHandler(
             var refreshTokenCreationResult = user.GenerateToken(TokenType.RefreshToken, _tokenHasher, out var refreshToken);
 
             if (refreshTokenCreationResult.IsFailure)
-                return refreshTokenCreationResult.Errors!;
+                return refreshTokenCreationResult.Error!;
 
             var refreshTokenEntity = refreshTokenCreationResult.Value;
             await _tokenRepository.AddAsync(refreshTokenEntity, cancellationToken);
 
             var refreshTokenCookieOptions = new CookieOptions
             {
-                Expires = DateTimeOffset.UtcNow.Add(RefreshTokenCookieExpiration),
+                Expires = DateTimeOffset.UtcNow.Add(_authenticationOptions.RefreshTokenExpiration),
                 HttpOnly = true,
                 Secure = true,
                 SameSite = SameSiteMode.Strict
             };
 
-            _contextAccessor.HttpContext?.Response.Cookies.Append(RefreshTokenCookieName, refreshToken, refreshTokenCookieOptions);
+            _contextAccessor.HttpContext?.Response.Cookies.Append(_authenticationOptions.RefreshTokenCookieName, refreshToken, refreshTokenCookieOptions);
 
 
             return ((AuthenticationResult)

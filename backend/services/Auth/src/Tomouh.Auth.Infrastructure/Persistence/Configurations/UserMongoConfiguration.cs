@@ -4,7 +4,6 @@ using MongoDB.Bson.Serialization.Serializers;
 using MongoDB.Driver;
 using System.Reflection;
 using Tomouh.Auth.Domain.Entities;
-using Tomouh.Auth.Domain.Enums;
 using Tomouh.Auth.Domain.ValueObjects;
 using Tomouh.Shared.Infrastructure.Features.Persistence;
 using Tomouh.Shared.Kernel.BaseTypes;
@@ -15,7 +14,6 @@ public class UserMongoConfiguration : IMongoMappingConfiguration
 {
     public static void Configure()
     {
-        //BsonSerializer.TryRegisterSerializer(typeof(Guid), new GuidSerializer(GuidRepresentation.Standard));
         BsonSerializer.TryRegisterSerializer(typeof(AccountMetadataType), new EnumSerializer<AccountMetadataType>(BsonType.String));
 
         RegisterBaseMaps();
@@ -36,6 +34,18 @@ public class UserMongoConfiguration : IMongoMappingConfiguration
                     typeof(AccountMetadata).GetProperty(nameof(AccountMetadata.IsPublic))!,
                     typeof(AccountMetadata).GetProperty(nameof(AccountMetadata.CreatedAt))!,
                     typeof(AccountMetadata).GetProperty(nameof(AccountMetadata.MetadataType))!
+                });
+            });
+
+        if (!BsonClassMap.IsClassMapRegistered(typeof(AccountPrivacy)))
+            BsonClassMap.RegisterClassMap<AccountPrivacy>(cm =>
+            {
+                cm.AutoMap();
+                cm.UnmapProperty(x => x.PrivateFields);
+                cm.MapMember(GetField<AccountPrivacy>("_privateFields")).SetElementName("privateFields");
+                ConfigureCreator(cm, new MemberInfo[]
+                {
+                    GetField<AccountPrivacy>("_privateFields")
                 });
             });
 
@@ -116,58 +126,46 @@ public class UserMongoConfiguration : IMongoMappingConfiguration
                 });
             });
 
-        if (!BsonClassMap.IsClassMapRegistered(typeof(UserProfile)))
-            BsonClassMap.RegisterClassMap<UserProfile>(cm =>
-            {
-                cm.AutoMap();
-                cm.MapMember(GetField<UserProfile>("_metadata")).SetElementName("metadata");
-                cm.MapMember(GetField<UserProfile>("_permissions")).SetElementName("permissions");
-                cm.GetMemberMap(x => x.Role)?.SetElementName("role");
-                ConfigureCreator(cm, new MemberInfo[]
-                {
-                    typeof(UserProfile).GetProperty(nameof(UserProfile.Role))!,
-                    GetField<UserProfile>("_metadata"),
-                    GetField<UserProfile>("_permissions"),
-                    typeof(BaseEntity<Role>).GetProperty(nameof(BaseEntity<Role>.CreatedAt))!,
-                    typeof(AuditableEntity<Role>).GetProperty(nameof(AuditableEntity<Role>.LastUpdate))!,
-                    typeof(BaseEntity<Role>).GetProperty(nameof(BaseEntity<Role>.CreatedBy))!
-                });
-            });
-
         if (!BsonClassMap.IsClassMapRegistered(typeof(User)))
             BsonClassMap.RegisterClassMap<User>(cm =>
             {
                 cm.AutoMap();
                 cm.MapMember(GetField<User>("_passwordHash")).SetElementName("passwordHash");
-                cm.MapMember(GetField<User>("_profiles")).SetElementName("profiles");
+                cm.MapMember(GetField<User>("_roles")).SetElementName("roles");
                 cm.MapMember(GetField<User>("_externalLogins")).SetElementName("externalLogins");
                 cm.MapMember(GetField<User>("_metadata")).SetElementName("metadata");
+                cm.MapMember(GetField<User>("_permissions")).SetElementName("permissions");
                 cm.GetMemberMap(x => x.Name)?.SetElementName("name");
                 cm.GetMemberMap(x => x.MainEmail)?.SetElementName("mainEmail");
                 cm.GetMemberMap(x => x.TFA)?.SetElementName("tfa");
                 cm.GetMemberMap(x => x.Status)?.SetElementName("status");
                 cm.GetMemberMap(x => x.ProfilePhotoPath)?.SetElementName("profilePhotoPath");
+                cm.GetMemberMap(x => x.Privacy)?.SetElementName("privacy");
                 ConfigureCreator(cm, new MemberInfo[]
                 {
-                    typeof(BaseEntity<Guid>).GetProperty(nameof(BaseEntity<Guid>.Id))!,
+                    typeof(BaseEntity).GetProperty(nameof(BaseEntity.Id))!,
                     typeof(User).GetProperty(nameof(User.Name))!,
                     typeof(User).GetProperty(nameof(User.MainEmail))!,
                     typeof(User).GetProperty(nameof(User.TFA))!,
                     typeof(User).GetProperty(nameof(User.Status))!,
                     GetField<User>("_passwordHash"),
-                    GetField<User>("_profiles"),
+                    GetField<User>("_roles"),
                     GetField<User>("_externalLogins"),
                     typeof(User).GetProperty(nameof(User.ProfilePhotoPath))!,
+                    typeof(User).GetProperty(nameof(User.Privacy))!,
                     GetField<User>("_metadata"),
-                    typeof(AuditableEntity<Guid>).GetProperty(nameof(AuditableEntity<Guid>.LastUpdate))!,
-                    typeof(BaseEntity<Guid>).GetProperty(nameof(BaseEntity<Guid>.CreatedAt))!,
-                    typeof(BaseEntity<Guid>).GetProperty(nameof(BaseEntity<Guid>.CreatedBy))!
+                    GetField<User>("_permissions"),
+                    typeof(AuditableEntity).GetProperty(nameof(AuditableEntity.LastUpdate))!,
+                    typeof(BaseEntity).GetProperty(nameof(BaseEntity.CreatedAt))!,
+                    typeof(BaseEntity).GetProperty(nameof(BaseEntity.CreatedBy))!
                 });
             });
     }
 
     public static async Task RegisterIndexesAsync(IMongoDatabase database, CancellationToken cancellationToken = default)
     {
+        await MigrateLegacyProfilesAsync(database, cancellationToken);
+
         var usersCollection = database.GetCollection<User>("Auth.Users");
 
         var externalLoginKeys = Builders<User>.IndexKeys
@@ -189,6 +187,13 @@ public class UserMongoConfiguration : IMongoMappingConfiguration
         };
         var emailIndexModel = new CreateIndexModel<User>(emailKeys, emailIndexOptions);
 
+        var roleKeys = Builders<User>.IndexKeys.Ascending("roles");
+        var roleIndexOptions = new CreateIndexOptions
+        {
+            Name = "IX_Users_Roles"
+        };
+        var roleIndexModel = new CreateIndexModel<User>(roleKeys, roleIndexOptions);
+
         // Fetch existing index names
         using var cursor = await usersCollection.Indexes.ListAsync(cancellationToken);
         var existingIndexes = await cursor.ToListAsync(cancellationToken);
@@ -206,6 +211,11 @@ public class UserMongoConfiguration : IMongoMappingConfiguration
             indexesToCreate.Add(emailIndexModel);
         }
 
+        if (!existingIndexNames.Contains(roleIndexOptions.Name))
+        {
+            indexesToCreate.Add(roleIndexModel);
+        }
+
         if (indexesToCreate.Count > 0)
         {
             await usersCollection.Indexes.CreateManyAsync(
@@ -215,10 +225,31 @@ public class UserMongoConfiguration : IMongoMappingConfiguration
         }
     }
 
+    /// <summary>
+    /// Converts documents written before profiles were removed: the profile role names become the
+    /// user's roles array and the legacy 'profiles' field is dropped. The account privacy setting is
+    /// initialized to "everything public" when it is missing.
+    /// </summary>
+    private static async Task MigrateLegacyProfilesAsync(IMongoDatabase database, CancellationToken cancellationToken)
+    {
+        var legacyUsers = database.GetCollection<BsonDocument>("Auth.Users");
+        var filter = Builders<BsonDocument>.Filter.Exists("profiles");
+
+        var pipeline = new BsonDocumentStagePipelineDefinition<BsonDocument, BsonDocument>(
+        [
+            BsonDocument.Parse(
+                "{ $set: { roles: { $ifNull: [\"$roles\", \"$profiles.role\"] }, " +
+                "privacy: { $ifNull: [\"$privacy\", { privateFields: [] }] } } }"),
+            BsonDocument.Parse("{ $unset: \"profiles\" }")
+        ]);
+
+        await legacyUsers.UpdateManyAsync(filter, pipeline, cancellationToken: cancellationToken);
+    }
+
     private static void RegisterBaseMaps()
     {
-        if (!BsonClassMap.IsClassMapRegistered(typeof(BaseEntity<Guid>)))
-            BsonClassMap.RegisterClassMap<BaseEntity<Guid>>(cm =>
+        if (!BsonClassMap.IsClassMapRegistered(typeof(BaseEntity)))
+            BsonClassMap.RegisterClassMap<BaseEntity>(cm =>
             {
                 cm.AutoMap();
                 var id = cm.GetMemberMap(x => x.Id);
@@ -230,27 +261,8 @@ public class UserMongoConfiguration : IMongoMappingConfiguration
                 cm.GetMemberMap(x => x.IsDeleted)?.SetElementName("isDeleted");
             });
 
-        if (!BsonClassMap.IsClassMapRegistered(typeof(AuditableEntity<Guid>)))
-            BsonClassMap.RegisterClassMap<AuditableEntity<Guid>>(cm =>
-            {
-                cm.AutoMap();
-                cm.GetMemberMap(x => x.LastUpdate)?.SetElementName("lastUpdate");
-            });
-
-        if (!BsonClassMap.IsClassMapRegistered(typeof(BaseEntity<Role>)))
-            BsonClassMap.RegisterClassMap<BaseEntity<Role>>(cm =>
-            {
-                cm.AutoMap();
-                var id = cm.GetMemberMap(x => x.Id);
-                if (id is not null)
-                    cm.UnmapMember(id.MemberInfo);
-                cm.GetMemberMap(x => x.CreatedBy)?.SetElementName("createdBy");
-                cm.GetMemberMap(x => x.CreatedAt)?.SetElementName("createdAt");
-                cm.GetMemberMap(x => x.IsDeleted)?.SetElementName("isDeleted");
-            });
-
-        if (!BsonClassMap.IsClassMapRegistered(typeof(AuditableEntity<Role>)))
-            BsonClassMap.RegisterClassMap<AuditableEntity<Role>>(cm =>
+        if (!BsonClassMap.IsClassMapRegistered(typeof(AuditableEntity)))
+            BsonClassMap.RegisterClassMap<AuditableEntity>(cm =>
             {
                 cm.AutoMap();
                 cm.GetMemberMap(x => x.LastUpdate)?.SetElementName("lastUpdate");

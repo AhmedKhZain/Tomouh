@@ -1,7 +1,10 @@
 ﻿using MongoDB.Driver;
-using System.Linq;
+using MongoDB.Driver.Linq;
+using System.Linq.Expressions;
+using Tomouh.Auth.Application.Interfaces;
+using Tomouh.Auth.Contracts.Responses;
 using Tomouh.Auth.Domain.Entities;
-using Tomouh.Auth.Domain.Interfaces;
+using Tomouh.Auth.Domain.Enums;
 using Tomouh.Auth.Infrastructure.Persistence.Contexts;
 using Tomouh.Shared.Kernel.Models;
 
@@ -16,62 +19,23 @@ public class UserRepository : IUserRepository
         _context = context;
     }
 
-    public async Task<PagedResult<User>> GetPagedAsync(
-        string? searchTerm = null,
-        string? email = null,
-        IEnumerable<Guid>? ids = null,
-        DateTime? joinedAfter = null,
-        DateTime? joinedBefore = null,
-        int pageIndex = 0,
-        int pageSize = 12,
-        bool track = true,
-        CancellationToken cancellationToken = default)
+    private Func<IQueryable<User>, IQueryable<User>> BuildQuery(
+            string? searchTerm,
+            string? email,
+            Dictionary<string, string>? metadataFilters,
+            IEnumerable<Guid>? ids,
+            DateTime? joinedAfter,
+            DateTime? joinedBefore)
     {
-        var builder = Builders<User>.Filter;
-        var filters = new List<FilterDefinition<User>>();
-
-        if (!string.IsNullOrWhiteSpace(searchTerm))
-        {
-            var searchFilter = builder.Or(
-                builder.Regex(u => u.Name.FirstName, new MongoDB.Bson.BsonRegularExpression(searchTerm, "i")),
-                builder.Regex(u => u.Name.LastName, new MongoDB.Bson.BsonRegularExpression(searchTerm, "i")),
-                builder.Regex(u => u.MainEmail.Email, new MongoDB.Bson.BsonRegularExpression(searchTerm, "i"))
-            );
-            filters.Add(searchFilter);
-        }
-
-        if (!string.IsNullOrWhiteSpace(email))
-        {
-            filters.Add(builder.Eq(u => u.MainEmail.Email, email));
-        }
-
-        if (ids is not null && ids.Any())
-        {
-            filters.Add(builder.In(u => u.Id, ids));
-        }
-
-        if (joinedAfter.HasValue)
-        {
-            filters.Add(builder.Gte(u => u.CreatedAt, joinedAfter.Value));
-        }
-
-        if (joinedBefore.HasValue)
-        {
-            filters.Add(builder.Lte(u => u.CreatedAt, joinedBefore.Value));
-        }
-
-        var combinedFilter = filters.Count > 0
-            ? builder.And(filters)
-            : builder.Empty;
-
-        Func<IQueryable<User>, IQueryable<User>> queryBuilder = q =>
+        return q =>
         {
             if (!string.IsNullOrWhiteSpace(searchTerm))
             {
+                var search = searchTerm.ToLower();
                 q = q.Where(u =>
-                    u.Name.FirstName.ToLower().Contains(searchTerm.ToLower()) ||
-                    u.Name.LastName.ToLower().Contains(searchTerm.ToLower()) ||
-                    u.MainEmail.Email.ToLower().Contains(searchTerm.ToLower()));
+                    u.Name.FirstName.ToLower().Contains(search) ||
+                    u.Name.LastName.ToLower().Contains(search) ||
+                    u.MainEmail.Email.ToLower().Contains(search));
             }
 
             if (!string.IsNullOrWhiteSpace(email))
@@ -94,111 +58,199 @@ public class UserRepository : IUserRepository
                 q = q.Where(u => u.CreatedAt <= joinedBefore.Value);
             }
 
+            if (metadataFilters is not null && metadataFilters.Any())
+            {
+                foreach (var filter in metadataFilters)
+                {
+                    var keySearch = filter.Key.ToLower();
+                    var valSearch = filter.Value;
+
+                    q = q.Where(u => u.Metadata.Any(m =>
+                        m.Key.ToLower().Contains(keySearch) &&
+                        m.Value == valSearch));
+                }
+            }
+
             return q;
         };
+    }
+
+    public async Task<PagedResult<User>> GetPagedAsync(
+        string? searchTerm = null,
+        string? email = null,
+        Dictionary<string, string>? metadataFilters = null,
+        IEnumerable<Guid>? ids = null,
+        DateTime? joinedAfter = null,
+        DateTime? joinedBefore = null,
+        int pageIndex = 0,
+        int pageSize = 12,
+        bool track = true,
+        CancellationToken cancellationToken = default)
+    {
+        var queryBuilder = BuildQuery(searchTerm, email, metadataFilters, ids, joinedAfter, joinedBefore);
 
         var (items, totalCount) = await _context.GetPagedWithLinqAsync(
             _context.Users,
             queryBuilder,
             pageIndex,
             pageSize,
-            countFilter: combinedFilter,
+            countFilter: null,
             track: track,
             cancellationToken: cancellationToken);
 
         return new PagedResult<User>(items, totalCount);
     }
 
-    public async Task<User?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<UserPublicResult>> GetPagedUsersPublicResultAsync(
+        string? searchTerm = null,
+        string? email = null,
+        Dictionary<string, string>? metadataFilters = null,
+        IEnumerable<Guid>? ids = null,
+        DateTime? joinedAfter = null,
+        DateTime? joinedBefore = null,
+        bool canReadPrivateMetadata = false,
+        int pageIndex = 0,
+        int pageSize = 12,
+        CancellationToken cancellationToken = default)
     {
-        var trackedUser = _context.GetTrackedEntities<User>().FirstOrDefault(u => u.Id == id);
-        if (trackedUser is not null)
-        {
-            return trackedUser;
-        }
+        var queryBuilder = BuildQuery(searchTerm, email, metadataFilters, ids, joinedAfter, joinedBefore);
 
+        var (items, totalCount) = await _context.GetPagedWithLinqAsync(
+            _context.Users,
+            queryBuilder,
+            pageIndex,
+            pageSize,
+            countFilter: null,
+            track: false,
+            cancellationToken: cancellationToken);
+
+        var projectedItems = items.Select(u => new UserPublicResult
+        {
+            Id = u.Id,
+            ShowName = canReadPrivateMetadata || u.IsFieldPublic(AccountFields.ShowName)
+                ? u.ShowName
+                : null,
+            FullName = (canReadPrivateMetadata
+                        || (u.IsFieldPublic(AccountFields.FirstName) && u.IsFieldPublic(AccountFields.LastName)))
+                ? u.FullName
+                : null,
+            Email = canReadPrivateMetadata || u.IsFieldPublic(AccountFields.Email)
+                ? u.MainEmail.Email
+                : null,
+            ProfilePhotoPath = canReadPrivateMetadata || u.IsFieldPublic(AccountFields.ProfilePhotoPath)
+                ? u.ProfilePhotoPath
+                : null,
+            IsActive = u.Status.IsActive,
+            IsBlocked = u.Status.IsBlocked,
+            IsCommentingDisabled = u.Status.IsCommentingDisabled,
+            CreatedAt = u.CreatedAt,
+            Roles = u.Roles.Select(r => r.Name).ToList(),
+            Metadata = canReadPrivateMetadata
+                ? u.Metadata.ToHashSet()
+                : u.Metadata.Where(m => m.IsPublic).ToHashSet()
+        }).ToList();
+
+        return new PagedResult<UserPublicResult>(projectedItems, totalCount);
+    }
+
+    public async Task<List<User>> GetListAsync(
+        string? searchTerm = null,
+        string? email = null,
+        Dictionary<string, string>? metadataFilters = null,
+        IEnumerable<Guid>? ids = null,
+        DateTime? joinedAfter = null,
+        DateTime? joinedBefore = null,
+        int pageIndex = 0,
+        int pageSize = 12,
+        bool track = true,
+        CancellationToken cancellationToken = default)
+    {
+        var queryBuilder = BuildQuery(searchTerm, email, metadataFilters, ids, joinedAfter, joinedBefore);
+
+        return await _context.FindWithLinqAsync(
+            _context.Users,
+            queryBuilder,
+            track: track,
+            cancellationToken: cancellationToken);
+    }
+
+    public async Task<List<TModel>> GetProjectedListAsync<TModel>(
+        Expression<Func<User, TModel>> selector,
+        string? searchTerm = null,
+        string? email = null,
+        Dictionary<string, string>? metadataFilters = null,
+        IEnumerable<Guid>? ids = null,
+        DateTime? joinedAfter = null,
+        DateTime? joinedBefore = null,
+        int pageIndex = 0,
+        int pageSize = 12,
+        CancellationToken cancellationToken = default)
+    {
+        var queryBuilder = BuildQuery(searchTerm, email, metadataFilters, ids, joinedAfter, joinedBefore);
+
+        var queryable = _context.Users.AsQueryable();
+        var query = queryBuilder(queryable);
+
+        return await query.Select(selector).Skip(pageIndex * pageSize).Take(pageSize).ToListAsync(cancellationToken);
+    }
+    public async Task<PagedResult<TModel>> GetProjectedPagedListAsync<TModel>(
+        Expression<Func<User, TModel>> selector,
+        string? searchTerm = null,
+        string? email = null,
+        Dictionary<string, string>? metadataFilters = null,
+        IEnumerable<Guid>? ids = null,
+        DateTime? joinedAfter = null,
+        DateTime? joinedBefore = null,
+        int pageIndex = 0,
+        int pageSize = 12,
+        CancellationToken cancellationToken = default)
+    {
+        var baseQueryBuilder = BuildQuery(searchTerm, email, metadataFilters, ids, joinedAfter, joinedBefore);
+
+        Func<IQueryable<User>, IQueryable<TModel>> projectedQueryBuilder = q => baseQueryBuilder(q).Select(selector);
+
+        var (items, totalCount) = await _context.GetPagedWithLinqAsync(
+            _context.Users,
+            projectedQueryBuilder,
+            pageIndex,
+            pageSize,
+            countFilter: null,
+            track: false,
+            cancellationToken: cancellationToken);
+
+        return new PagedResult<TModel>(items, totalCount);
+    }
+
+    public async Task<User?> GetByIdAsync(Guid id, bool track = true, CancellationToken cancellationToken = default)
+    {
         var filter = Builders<User>.Filter.Eq(u => u.Id, id);
-        var user = await _context.FirstOrDefaultAsync(
-            _context.Users,
-            filter,
-            cancellationToken: cancellationToken);
-
-        if (user is not null)
-        {
-            _context.TrackAggregate(user);
-            return user;
-        }
-
-        return null;
+        return await _context.FirstOrDefaultAsync(_context.Users, filter, track: track, cancellationToken: cancellationToken);
     }
 
-    public async Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default)
+    public async Task<User?> GetByEmailAsync(string email, bool track = true, CancellationToken cancellationToken = default)
     {
-        var trackedUser = _context.GetTrackedEntities<User>()
-            .FirstOrDefault(u => u.MainEmail != null && u.MainEmail.Email.Equals(email, StringComparison.OrdinalIgnoreCase));
-
-        if (trackedUser is not null)
-        {
-            return trackedUser;
-        }
-        var Filter = Builders<User>.Filter.Eq(u => u.MainEmail.Email, email);
-
-        var user = await _context.FirstOrDefaultAsync(
-            _context.Users,
-            Filter,
-            cancellationToken: cancellationToken);
-
-        if (user is not null)
-        {
-            _context.TrackAggregate(user);
-            return user;
-        }
-
-        return null;
+        var filter = Builders<User>.Filter.Eq(u => u.MainEmail.Email, email);
+        return await _context.FirstOrDefaultAsync(_context.Users, filter, track: track, cancellationToken: cancellationToken);
     }
 
-    public async Task<User?> GetByProviderSubjectIdAsync(string provider, object subjectId, CancellationToken cancellationToken = default)
+    public async Task<User?> GetByProviderSubjectIdAsync(string provider, object subjectId, bool track = true, CancellationToken cancellationToken = default)
     {
         var subjectIdStr = subjectId?.ToString() ?? string.Empty;
-
-        var trackedUser = _context.GetTrackedEntities<User>()
-            .FirstOrDefault(u => u.ExternalLogins != null &&
-                                 u.ExternalLogins.Any(l => l.Provider == provider && l.SubjectId == subjectIdStr));
-
-        if (trackedUser is not null)
-        {
-            return trackedUser;
-        }
-
         var filter = Builders<User>.Filter.ElemMatch(u => u.ExternalLogins, l => l.Provider == provider && l.SubjectId == subjectIdStr);
 
-        var user = await _context.FirstOrDefaultAsync(
-            _context.Users,
-            filter,
-            cancellationToken: cancellationToken);
-
-        if (user is not null)
-        {
-            _context.TrackAggregate(user);
-            return user;
-        }
-
-        return null;
+        return await _context.FirstOrDefaultAsync(_context.Users, filter, track: track, cancellationToken: cancellationToken);
     }
 
-    public async Task AddAsync(User user, CancellationToken cancellationToken = default)
+    public async Task AddAsync(User user, bool track = true, CancellationToken cancellationToken = default)
     {
-        _context.TrackAggregate(user);
-
-        await _context.InsertOneAsync(_context.Users, user, cancellationToken: cancellationToken);
+        await _context.InsertOneAsync(_context.Users, user, track: track, cancellationToken: cancellationToken);
     }
 
-    public async Task UpdateAsync(User user, CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(User user, bool track = true, CancellationToken cancellationToken = default)
     {
-        _context.TrackAggregate(user, replaceExisting: true);
-
         var filter = Builders<User>.Filter.Eq(u => u.Id, user.Id);
-
-        await _context.ReplaceAsync(_context.Users, filter, user, cancellationToken: cancellationToken);
+        await _context.ReplaceAsync(_context.Users, filter, user, track: track, cancellationToken: cancellationToken);
     }
+
+
 }

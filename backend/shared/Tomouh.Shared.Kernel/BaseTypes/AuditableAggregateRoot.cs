@@ -5,11 +5,10 @@ namespace Tomouh.Shared.Kernel.BaseTypes;
 
 /// <summary>
 /// Base class for auditable Aggregate Roots in Domain-Driven Design (DDD).
-/// Inherits from <see cref="AuditableEntity{TId}"/> to enforce timestamp mutations and historical state capture tracking.
-/// Manages domain and integration events collection.
+/// Inherits from <see cref="AuditableEntity"/> to enforce timestamp mutations and historical state
+/// capture tracking. Manages domain and integration events collection.
 /// </summary>
-/// <typeparam name="TId">The type of the entity's unique identifier.</typeparam>
-public abstract class AuditableAggregateRoot<TId> : AuditableEntity<TId>, IAggregate
+public abstract class AuditableAggregateRoot : AuditableEntity, IAggregate
 {
     [JsonIgnore]
     [BsonIgnore]
@@ -22,7 +21,7 @@ public abstract class AuditableAggregateRoot<TId> : AuditableEntity<TId>, IAggre
 
     protected AuditableAggregateRoot(Guid? createdBy = null) : base(createdBy) { }
 
-    protected AuditableAggregateRoot(TId id, Guid? createdBy = null) : base(id, createdBy) { }
+    protected AuditableAggregateRoot(Guid id, Guid? createdBy = null) : base(id, createdBy) { }
 
     /// <summary>
     /// Gets a read-only collection of accumulated domain events.
@@ -77,5 +76,4 @@ public abstract class AuditableAggregateRoot<TId> : AuditableEntity<TId>, IAggre
         _integrationEvents.Clear();
         return events;
     }
-
 }

@@ -1,16 +1,9 @@
-﻿using Tomouh.Shared.Kernel.ResultOf.Errors;
+﻿using Tomouh.Shared.Kernel.ResultOf;
 
 namespace Tomouh.Auth.Application.Common;
 
 public static class AuthenticationCommon
 {
-    public static readonly string AccessTokenCookieName = "access_token";
-    public static readonly TimeSpan AccessTokenCookieExpiration = TimeSpan.FromHours(8);
-    public static readonly string RefreshTokenCookieName = "refresh_token";
-    public static readonly TimeSpan RefreshTokenCookieExpiration = TimeSpan.FromDays(8);
-    public static readonly string UserOptimisticLoadingCachePrefix = "UserOptimisticLoading:";
-    public static readonly TimeSpan UserOptimisticLoadingCacheExpiration = TimeSpan.FromMinutes(10);
-
     public static class AuthenticationErrors
     {
         public static readonly Error InvalidCredentials = Error.Validation(
@@ -33,6 +26,10 @@ public static class AuthenticationCommon
             code: "Auth.UserNotFound",
             description: "User was not found.");
 
+        public static readonly Error CannotModifyOtherAccount = Error.Forbidden(
+            code: "Auth.CannotModifyOtherAccount",
+            description: "You can only modify your own account.");
+
         public static readonly Error UserBlocked = Error.Unauthorized(
             code: "Auth.UserBlocked",
             description: "This user account has been blocked.");
@@ -48,6 +45,10 @@ public static class AuthenticationCommon
         public static readonly Error InvalidRefreshToken = Error.Unauthorized(
             code: "Auth.InvalidRefreshToken",
             description: "The provided refresh token is invalid or has expired.");
+
+        public static readonly Error RefreshTokenReuseDetected = Error.Unauthorized(
+            code: "Auth.RefreshTokenReuseDetected",
+            description: "Refresh token reuse was detected. All active sessions have been revoked.");
 
         public static readonly Error InvalidResetToken = Error.Validation(
             code: "Auth.InvalidResetToken",

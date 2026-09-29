@@ -1,9 +1,11 @@
-﻿using FluentAssertions;
+using FluentAssertions;
 using Moq;
 using Tomouh.Auth.Domain.Entities;
 using Tomouh.Auth.Domain.Enums;
 using Tomouh.Auth.Domain.Events;
 using Tomouh.Auth.Domain.Interfaces;
+using Tomouh.Shared.Contracts.Auth;
+using Tomouh.Shared.Contracts.Common;
 
 namespace Tomouh.Auth.Domain.UnitTests;
 
@@ -60,10 +62,10 @@ public class UserCreationTests
         user.Status.IsCommentingDisabled.Should().BeFalse();
 
         // Check default role assignment
-        user.Profiles.Should().ContainSingle(p => p.Role == Role.User);
+        user.Roles.Should().ContainSingle(r => r == Role.User);
 
         // Check domain event
-        user.IntegrationEvents.Should().ContainSingle(e => e is AuditLogedEvent);
+        user.IntegrationEvents.Should().ContainSingle(e => e is UserCreatedEvent);
     }
 
     [Theory]
@@ -83,7 +85,7 @@ public class UserCreationTests
 
         // Assert
         result.IsFailure.Should().BeTrue();
-        result.Errors.Should().ContainSingle(e => e.Code == UserErrors.EmptyPassword.Code);
+        result.Error!.Code.Should().Be(UserErrors.EmptyPassword.Code);
     }
 
     [Fact]
@@ -107,7 +109,7 @@ public class UserCreationTests
 
         // Assert
         result.IsFailure.Should().BeTrue();
-        result.Errors.Should().ContainSingle(e => e.Code == UserErrors.EmptyPassword.Code);
+        result.Error!.Code.Should().Be(UserErrors.EmptyPassword.Code);
     }
 
     #endregion
@@ -140,7 +142,7 @@ public class UserCreationTests
         user.ExternalLogins.Should().ContainSingle(l =>
             l.Provider == provider && l.SubjectId == providerSubjectId);
 
-        user.Profiles.Should().ContainSingle(p => p.Role == Role.User);
+        user.Roles.Should().ContainSingle(r => r == Role.User);
     }
 
     [Theory]

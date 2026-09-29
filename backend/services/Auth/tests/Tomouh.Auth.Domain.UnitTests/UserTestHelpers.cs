@@ -21,6 +21,9 @@ public static class UserTestHelpers
         mock.Setup(h => h.HashPassword(DefaultPassword))
             .Returns(DefaultHashedPassword);
 
+        mock.Setup(h => h.IsCorrectPassword(It.IsAny<string>(), It.IsAny<string>()))
+            .Returns((string password, string hash) => password == DefaultPassword);
+
         return mock;
     }
 

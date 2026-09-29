@@ -2,9 +2,9 @@
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Domain.Entities;
+using Tomouh.Shared.Infrastructure.Features.Identity;
 using Tomouh.Shared.Infrastructure.OptionsModels;
 using Tomouh.Shared.Kernel.Models;
 
@@ -13,9 +13,9 @@ namespace Tomouh.Auth.Infrastructure.Identity;
 public class JwtGenerator : IJwtGenerator
 {
     private readonly JwtOptions _jwtOptions;
-    private readonly IJwtKeyProvider _keyProvider;
+    private readonly IJwtSigningKeyProvider _keyProvider;
 
-    public JwtGenerator(IOptions<JwtOptions> jwtOptions, IJwtKeyProvider keyProvider)
+    public JwtGenerator(IOptions<JwtOptions> jwtOptions, IJwtSigningKeyProvider keyProvider)
     {
         _jwtOptions = jwtOptions.Value;
         _keyProvider = keyProvider;
@@ -33,25 +33,27 @@ public class JwtGenerator : IJwtGenerator
             new(CustomClaimTypes.Email, user.MainEmail.Email)
         };
 
-        var roles = user.Profiles.Select(p => p.Role.Name).Distinct();
+        var roles = user.Roles.Select(r => r.Name).Distinct();
         foreach (var role in roles)
         {
             claims.Add(new Claim(ClaimTypes.Role, role));
         }
 
-        var permissions = user.Profiles.SelectMany(p => p.Permissions).Distinct();
+        var permissions = user.Permissions.Distinct();
         foreach (var permission in permissions)
         {
             claims.Add(new Claim(CustomClaimTypes.Permission, permission));
         }
 
-        var activeKey = await _keyProvider.GetActiveKeyAsync(cancellationToken)
+        var activeKey = await _keyProvider.GetActiveSigningKeyAsync(cancellationToken)
             ?? throw new InvalidOperationException("No active JWT signing key is available for token generation.");
 
-        using var ecdsa = ECDsa.Create();
-        ecdsa.ImportFromPem(activeKey.PrivateKeyPem.ToCharArray());
+        if (!activeKey.CanSign)
+        {
+            throw new InvalidOperationException($"The active JWT signing key '{activeKey.KeyId}' has no private key material.");
+        }
 
-        var key = new ECDsaSecurityKey(ecdsa);
+        var key = EcdsaSecurityKeyFactory.CreateSigningKey(activeKey.PrivateKeyPem!);
         var credentials = new SigningCredentials(key, SecurityAlgorithms.EcdsaSha256);
         var header = new JwtHeader(credentials);
         header["kid"] = activeKey.KeyId;

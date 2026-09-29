@@ -1,4 +1,4 @@
-﻿using Tomouh.Shared.Kernel.ResultOf.Errors;
+﻿using Tomouh.Shared.Kernel.ResultOf;
 
 namespace Tomouh.Shared.Kernel.AuditLogs;
 

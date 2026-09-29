@@ -1,8 +1,7 @@
-﻿using MediatR;
-using Tomouh.Auth.Domain.Interfaces;
+using MediatR;
+using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Shared.Kernel.Models;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 using static Tomouh.Auth.Application.Common.AuthenticationCommon;
 
 namespace Tomouh.Auth.Application.Commands.RemoveExternalLogin;
@@ -18,7 +17,7 @@ public sealed class RemoveExternalLoginCommandHandler(
     {
         try
         {
-            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken);
+            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken: cancellationToken);
             if (user is null)
             {
                 return AuthenticationErrors.UserNotFound;
@@ -34,7 +33,7 @@ public sealed class RemoveExternalLoginCommandHandler(
             var removeResult = user.RemoveExternalLogin(providerName);
             if (removeResult.IsFailure)
             {
-                return removeResult.Errors!;
+                return removeResult.Error!;
             }
 
             return Done.Default;

@@ -79,7 +79,8 @@ bld/
 [Oo]bj/
 [Ll]og/
 [Ll]ogs/
-
+[Dd]emo/
+redis-data/
 # Visual Studio
 .vs/
 bin/

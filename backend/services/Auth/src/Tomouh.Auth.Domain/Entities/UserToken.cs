@@ -1,4 +1,4 @@
-﻿using MongoDB.Bson.Serialization.Attributes;
+using MongoDB.Bson.Serialization.Attributes;
 using System.Text.Json.Serialization;
 using Tomouh.Auth.Domain.Enums;
 using Tomouh.Auth.Domain.Interfaces;
@@ -56,7 +56,7 @@ public class UserToken
 
         if (hashResult.IsFailure)
         {
-            return hashResult.Errors;
+            return hashResult.Error!;
         }
 
         var tokenEntity = new UserToken(

@@ -1,4 +1,4 @@
-﻿using Asp.Versioning;
+using Asp.Versioning;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Tomouh.Auth.Api.Filters;
@@ -11,7 +11,9 @@ using Tomouh.Auth.Application.Queries.Login;
 using Tomouh.Auth.Application.Queries.LoginWithExternalProvider;
 using Tomouh.Auth.Application.Queries.RefreshToken;
 using Tomouh.Auth.Contracts.Requests;
+using Tomouh.Auth.Contracts.Responses;
 using Tomouh.Shared.Kernel.Models;
+using Tomouh.Shared.Kernel.ResultOf;
 
 namespace Tomouh.Auth.Api.Controllers.V1;
 
@@ -35,6 +37,10 @@ public class AuthUserController : ApiControllerBase
     /// This is a GET query request, hence naturally idempotent by HTTP standard. No custom idempotency header required.
     /// </remarks>
     [HttpGet("check-email")]
+    [ProducesResponseType(typeof(ApiResponse<AuthenticationResult, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> CheckEmail(
         [FromQuery] string email,
@@ -54,6 +60,11 @@ public class AuthUserController : ApiControllerBase
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' to prevent double submission and duplicate database record creation.
     /// </remarks>
     [HttpPost("register")]
+    [ProducesResponseType(typeof(ApiResponse<FullAuthenticationResult, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, AuthenticationResult>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> Register(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -75,6 +86,12 @@ public class AuthUserController : ApiControllerBase
     /// **Idempotent:** No. Pure authentication requests generate dynamic state tracking data tokens and do not modify persistent entity data states.
     /// </remarks>
     [HttpPost("login")]
+    [ProducesResponseType(typeof(ApiResponse<FullAuthenticationResult, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<TFANeededAuthenticationResult, object?>), StatusCodes.Status206PartialContent)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Login(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken = default
@@ -92,6 +109,11 @@ public class AuthUserController : ApiControllerBase
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' to prevent duplicate aggregate roots from spawning if the user double-clicks.
     /// </remarks>
     [HttpPost("register/external")]
+    [ProducesResponseType(typeof(ApiResponse<AuthenticationResult, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> RegisterWithExternalProvider(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -112,6 +134,12 @@ public class AuthUserController : ApiControllerBase
     /// **Idempotent:** Yes. Generates fresh cryptographic authorization session token objects upon each invocation request.
     /// </remarks>
     [HttpPost("login/external")]
+    [ProducesResponseType(typeof(ApiResponse<FullAuthenticationResult, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<TFANeededAuthenticationResult, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> LoginWithExternalProvider(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -132,6 +160,11 @@ public class AuthUserController : ApiControllerBase
     /// **Idempotent:** No. Refresh token rotation strategies explicitly revoke old keys and issue new ones dynamically per invocation execution.
     /// </remarks>
     [HttpPost("refresh-token")]
+    [ProducesResponseType(typeof(ApiResponse<FullAuthenticationResult, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> RefreshToken(
         RefreshLoginRequest request,
         CancellationToken cancellationToken = default
@@ -149,6 +182,11 @@ public class AuthUserController : ApiControllerBase
     /// **Idempotent:** No. Multiple successive requests dispatch multiple notification messages or emails across external system network providers.
     /// </remarks>
     [HttpPost("forgot-password")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> ForgotPassword(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
         [FromBody] ForgotPasswordRequest request,
@@ -167,6 +205,11 @@ public class AuthUserController : ApiControllerBase
     /// **Idempotent:** Yes. Applying the same reset request multiple times safely shifts the database state to the exact same target password hash.
     /// </remarks>
     [HttpPost("reset-password")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> ResetPassword(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,

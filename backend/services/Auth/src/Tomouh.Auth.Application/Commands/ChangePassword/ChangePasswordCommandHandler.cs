@@ -1,9 +1,9 @@
 using MediatR;
+using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Domain;
 using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Shared.Kernel.Models;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 using static Tomouh.Auth.Application.Common.AuthenticationCommon;
 
 namespace Tomouh.Auth.Application.Commands.ChangePassword;
@@ -18,7 +18,7 @@ public class ChangePasswordCommandHandler(
     {
         try
         {
-            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken);
+            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken: cancellationToken);
             if (user is null)
             {
                 return AuthenticationErrors.UserNotFound;
@@ -33,10 +33,10 @@ public class ChangePasswordCommandHandler(
             var setPasswordResult = user.SetNewPassword(request.NewPassword, _passwordHasher);
             if (setPasswordResult.IsFailure)
             {
-                return setPasswordResult.Errors!;
+                return setPasswordResult.Error!;
             }
 
-            await _userRepository.UpdateAsync(user, cancellationToken);
+            await _userRepository.UpdateAsync(user, cancellationToken: cancellationToken);
 
             return Done.Updated;
         }

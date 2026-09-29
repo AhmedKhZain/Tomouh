@@ -9,5 +9,4 @@ public class JwtKeyRotationOptions
     public int KeyLifetimeInDays { get; set; } = 14;
     public int RotationGracePeriodInDays { get; set; } = 1;
     public int LockTimeoutInSeconds { get; set; } = 60;
-    public string LockKey { get; set; } = "auth:jwt-keys:rotation-lock";
 }

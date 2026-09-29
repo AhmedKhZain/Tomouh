@@ -6,6 +6,7 @@ using Tomouh.Auth.Application.Commands.ChangePassword;
 using Tomouh.Auth.Application.Commands.ChangeTFAStatus;
 using Tomouh.Auth.Contracts.Requests;
 using Tomouh.Shared.Kernel.Models;
+using Tomouh.Shared.Kernel.ResultOf;
 
 namespace Tomouh.Auth.Api.Controllers.V1;
 
@@ -28,6 +29,12 @@ public class UserSecurityController : ApiControllerBase
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate toggle attempts.
     /// </remarks>
     [HttpPut("tfa/status")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> ChangeTFAStatus(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -48,6 +55,12 @@ public class UserSecurityController : ApiControllerBase
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate password changes.
     /// </remarks>
     [HttpPost("change-password")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> ChangePassword(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,

@@ -1,17 +1,15 @@
-﻿using Tomouh.Shared.Kernel.ResultOf.Errors;
-
-namespace Tomouh.Shared.Kernel.ResultOf;
+﻿namespace Tomouh.Shared.Kernel.ResultOf;
 
 
 public class ResultOf<TValue> : IResultOf<TValue>
 {
     private TValue? _value { get; }
     private DoneStatus _status { get; }
-    private List<Error>? _errors { get; } = new List<Error>();
-    public bool IsDone => _errors.Count() == 0;
+    private Error? _error { get; } = null;
+    public bool IsDone => _error is null;
     public bool IsFailure => !IsDone;
 
-    public List<Error>? Errors
+    public Error? Error
     {
         get
         {
@@ -19,7 +17,7 @@ public class ResultOf<TValue> : IResultOf<TValue>
             {
                 return null;
             }
-            return _errors;
+            return _error;
         }
     }
 
@@ -38,13 +36,9 @@ public class ResultOf<TValue> : IResultOf<TValue>
 
     private ResultOf(Error error)
     {
-        _errors = [error];
+        _error = error;
     }
 
-    private ResultOf(List<Error> errors)
-    {
-        _errors = errors;
-    }
 
     private ResultOf(TValue value, DoneStatus status)
     {
@@ -62,10 +56,7 @@ public class ResultOf<TValue> : IResultOf<TValue>
         return new ResultOf<TValue>(error);
     }
 
-    public static ResultOf<TValue> FromErrors(List<Error> error)
-    {
-        return new ResultOf<TValue>(error);
-    }
+
 
     public static implicit operator ResultOf<TValue>(TValue value)
     {
@@ -77,28 +68,24 @@ public class ResultOf<TValue> : IResultOf<TValue>
         return new ResultOf<TValue>(error);
     }
 
-    public static implicit operator ResultOf<TValue>(List<Error> error)
-    {
-        return new ResultOf<TValue>(error);
-    }
 
-    public TNextValue Match<TNextValue>(Func<TValue, DoneStatus, TNextValue> onValue, Func<List<Error>, TNextValue> onError)
+    public TNextValue Match<TNextValue>(Func<TValue, DoneStatus, TNextValue> onValue, Func<Error, TNextValue> onError)
     {
         if (IsFailure)
         {
-            return onError(_errors);
+            return onError(_error!);
         }
 
         return onValue(_value, _status);
     }
-    public TNextValue Match<TNextValue>(Func<TValue, TNextValue> onValue, Func<List<Error>, TNextValue> onError)
+    public TNextValue Match<TNextValue>(Func<TValue, TNextValue> onValue, Func<Error, TNextValue> onError)
     {
         if (IsFailure)
         {
-            return onError(_errors);
+            return onError(_error!);
         }
 
-        return onValue(_value);
+        return onValue(_value!);
     }
 
     public static IResultOf<TValue> Success(object cachedValue)

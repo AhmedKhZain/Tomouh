@@ -2,21 +2,23 @@ namespace Tomouh.Shared.Kernel.BaseTypes;
 
 /// <summary>
 /// Abstract base class for all entities in the system.
+/// Identifiers are always <see cref="Guid"/> values; entities no longer carry a generic id type.
 /// Provides base properties like Id, CreatedAt, and CreatedBy.
 /// </summary>
-public abstract class BaseEntity<TId> : IEntity<TId>
+public abstract class BaseEntity : IEntity
 {
-    public virtual TId Id { get; protected set; } = default!;
+    public virtual Guid Id { get; protected set; }
     public Guid? CreatedBy { get; protected set; }
     public DateTime CreatedAt { get; protected set; }
     public bool IsDeleted { get; protected set; }
+
     protected BaseEntity(Guid? createdBy = null)
     {
         CreatedBy = createdBy;
         CreatedAt = DateTime.UtcNow;
     }
 
-    protected BaseEntity(TId id, Guid? createdBy = null) : this(createdBy)
+    protected BaseEntity(Guid id, Guid? createdBy = null) : this(createdBy)
     {
         Id = id;
     }
@@ -32,15 +34,12 @@ public abstract class BaseEntity<TId> : IEntity<TId>
         CreatedBy = creatorId;
     }
 
-
     /// <summary>
     /// Determines whether the specified object is equal to the current entity based on entity type and key equality.
     /// </summary>
-    /// <param name="obj">The object to compare with the current entity.</param>
-    /// <returns><c>true</c> if the specified object is an entity of the same type with an identical identifier; otherwise, <c>false</c>.</returns>
     public override bool Equals(object? obj)
     {
-        if (obj is not BaseEntity<TId> other)
+        if (obj is not BaseEntity other)
             return false;
 
         if (ReferenceEquals(this, other))
@@ -49,19 +48,18 @@ public abstract class BaseEntity<TId> : IEntity<TId>
         if (GetType() != other.GetType())
             return false;
 
-        if (EqualityComparer<TId>.Default.Equals(Id, default!) || EqualityComparer<TId>.Default.Equals(other.Id, default!))
+        if (Id == Guid.Empty || other.Id == Guid.Empty)
             return false;
 
-        return EqualityComparer<TId>.Default.Equals(Id, other.Id);
+        return Id == other.Id;
     }
 
     /// <summary>
     /// Serves as the default hash function using the entity identifier.
     /// </summary>
-    /// <returns>A hash code for the current entity based on its identifier and runtime type.</returns>
     public override int GetHashCode()
     {
-        if (EqualityComparer<TId>.Default.Equals(Id, default!))
+        if (Id == Guid.Empty)
             return base.GetHashCode();
 
         return HashCode.Combine(GetType(), Id);
@@ -70,24 +68,12 @@ public abstract class BaseEntity<TId> : IEntity<TId>
     /// <summary>
     /// Compares two entity instances for equality using entity identity semantics.
     /// </summary>
-    public static bool operator ==(BaseEntity<TId>? left, BaseEntity<TId>? right)
-    {
-
-        if (left is null && right is null)
-            return true;
-
-        if (left is null || right is null)
-            return false;
-
-        return left.Equals(right);
-    }
+    public static bool operator ==(BaseEntity? left, BaseEntity? right)
+        => left is null ? right is null : left.Equals(right);
 
     /// <summary>
     /// Compares two entity instances for inequality using entity identity semantics.
     /// </summary>
-    public static bool operator !=(BaseEntity<TId>? left, BaseEntity<TId>? right)
-    {
-        return !(left == right);
-    }
-
+    public static bool operator !=(BaseEntity? left, BaseEntity? right)
+        => !(left == right);
 }

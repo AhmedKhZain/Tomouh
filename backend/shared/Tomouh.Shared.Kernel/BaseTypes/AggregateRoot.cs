@@ -5,11 +5,10 @@ namespace Tomouh.Shared.Kernel.BaseTypes;
 
 /// <summary>
 /// Base class for clean, non-auditable Aggregate Roots in Domain-Driven Design (DDD).
-/// Inherits directly from <see cref="BaseEntity{TId}"/> to bypass automatic audit tracking and timestamps.
+/// Inherits directly from <see cref="BaseEntity"/> to bypass automatic audit tracking and timestamps.
 /// Manages domain and integration events collection.
 /// </summary>
-/// <typeparam name="TId">The type of the entity's unique identifier.</typeparam>
-public abstract class AggregateRoot<TId> : BaseEntity<TId>, IAggregate
+public abstract class AggregateRoot : BaseEntity, IAggregate
 {
     [JsonIgnore]
     [BsonIgnore]
@@ -22,12 +21,11 @@ public abstract class AggregateRoot<TId> : BaseEntity<TId>, IAggregate
 
     protected AggregateRoot(Guid? createdBy = null) : base(createdBy) { }
 
-    protected AggregateRoot(TId id, Guid? createdBy = null) : base(id, createdBy) { }
+    protected AggregateRoot(Guid id, Guid? createdBy = null) : base(id, createdBy) { }
 
     /// <summary>
     /// Gets a read-only collection of accumulated domain events.
     /// </summary>
-
     [JsonIgnore]
     [BsonIgnore]
     public IReadOnlyList<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
@@ -35,7 +33,6 @@ public abstract class AggregateRoot<TId> : BaseEntity<TId>, IAggregate
     /// <summary>
     /// Gets a read-only collection of accumulated integration events.
     /// </summary>
-
     [JsonIgnore]
     [BsonIgnore]
     public IReadOnlyList<IIntegrationEvent> IntegrationEvents => _integrationEvents.AsReadOnly();

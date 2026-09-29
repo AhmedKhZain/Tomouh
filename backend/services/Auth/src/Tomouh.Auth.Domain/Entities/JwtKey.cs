@@ -1,15 +1,16 @@
 using MongoDB.Bson.Serialization.Attributes;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
-using Tomouh.Auth.Domain.Events;
+using Tomouh.Shared.Contracts.Auth;
 using Tomouh.Shared.Kernel.BaseTypes;
+using Tomouh.Shared.Kernel.Enums;
 
 namespace Tomouh.Auth.Domain.Entities;
 
 /// <summary>
 /// Represents an asymmetric ECDSA signing key pair used to sign and validate JWTs.
 /// </summary>
-public class JwtKey : AggregateRoot<Guid>
+public class JwtKey : AggregateRoot
 {
     public string KeyId { get; private set; } = null!;
     public string PrivateKeyPem { get; private set; } = null!;
@@ -42,6 +43,11 @@ public class JwtKey : AggregateRoot<Guid>
     }
 
     /// <summary>
+    /// The algorithm every key handled by this service is used with.
+    /// </summary>
+    public const string Algorithm = JwtAlgorithms.EcdsaSha256;
+
+    /// <summary>
     /// Generates a new ECDSA P-256 key pair and wraps it in an active JwtKey aggregate.
     /// </summary>
     public static JwtKey Create(string keyId, TimeSpan lifetime)
@@ -61,7 +67,12 @@ public class JwtKey : AggregateRoot<Guid>
             isActive: true,
             createdBy: null);
 
-        key.AddIntegrationEvent(new JwtKeyRotatedIntegrationEvent(key.KeyId, key.PublicKeyPem));
+        key.AddIntegrationEvent(new JwtKeyRotatedIntegrationEvent(
+            key.KeyId,
+            key.PublicKeyPem,
+            Algorithm,
+            ActivatedAt: now,
+            ExpiresAt: key.ExpiresAt));
 
         return key;
     }

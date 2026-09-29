@@ -2,14 +2,16 @@ using Asp.Versioning;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Tomouh.Auth.Api.Filters;
-using Tomouh.Auth.Application.Commands.GrantPermissionToProfile;
-using Tomouh.Auth.Application.Commands.RevokePermissionFromProfile;
+using Tomouh.Auth.Application.Commands.AddRole;
+using Tomouh.Auth.Application.Commands.GrantPermission;
+using Tomouh.Auth.Application.Commands.RemoveRole;
+using Tomouh.Auth.Application.Commands.RevokePermission;
 using Tomouh.Auth.Application.Commands.SetAccountActivationStatus;
 using Tomouh.Auth.Application.Commands.SetBlockStatus;
 using Tomouh.Auth.Application.Commands.SetCommentingStatus;
 using Tomouh.Auth.Contracts.Requests;
-using Tomouh.Auth.Domain.Enums;
 using Tomouh.Shared.Kernel.Models;
+using Tomouh.Shared.Kernel.ResultOf;
 
 namespace Tomouh.Auth.Api.Controllers.V1;
 
@@ -30,9 +32,15 @@ public class UserAdminController : ApiControllerBase
     /// </summary>
     /// <remarks>
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate status updates.
-    /// **Authorization:** Requires the 'Admin' role AND the 'Users.ManageStatus' permission.
+    /// **Authorization:** Requires the 'User.Status.SetActivation' permission.
     /// </remarks>
     [HttpPut("{userId}/activation-status")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> SetAccountActivationStatus(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -52,9 +60,15 @@ public class UserAdminController : ApiControllerBase
     /// </summary>
     /// <remarks>
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate status updates.
-    /// **Authorization:** Requires the 'Users.ManageCommenting' permission.
+    /// **Authorization:** Requires the 'User.Status.SetCommenting' permission.
     /// </remarks>
     [HttpPut("{userId}/commenting-status")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> SetCommentingStatus(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -74,9 +88,15 @@ public class UserAdminController : ApiControllerBase
     /// </summary>
     /// <remarks>
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate block operations.
-    /// **Authorization:** Requires the 'Admin' role AND the 'Users.Block' permission.
+    /// **Authorization:** Requires the 'User.Status.SetBlock' permission.
     /// </remarks>
     [HttpPut("{userId}/block-status")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> SetBlockStatus(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -92,46 +112,110 @@ public class UserAdminController : ApiControllerBase
     }
 
     /// <summary>
-    /// Grants a specific permission to a role profile of the target user.
+    /// Adds a role to the target user account.
     /// </summary>
     /// <remarks>
-    /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate grant attempts.
-    /// **Authorization:** Requires the 'Admin' role AND the 'Permissions.Grant' permission.
+    /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate role additions.
+    /// **Authorization:** Requires the 'SystemOwner' role AND the 'User.Update' permission.
     /// </remarks>
-    [HttpPost("{userId}/profiles/{role}/permissions")]
+    [HttpPost("{userId}/roles")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
-    public async Task<IActionResult> GrantPermissionToProfile(
+    public async Task<IActionResult> AddRole(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
         [FromRoute] Guid userId,
-        [FromRoute] Role role,
-        [FromBody] GrantPermissionToProfileRequest request,
+        [FromBody] AddRoleRequest request,
         CancellationToken cancellationToken = default
         )
     {
-        var command = new GrantPermissionToProfileCommand(
-            userId, role, request.Permission, idempotencyKey);
+        var command = new AddRoleCommand(userId, request.Role, idempotencyKey);
         var result = await _sender.Send(command, cancellationToken);
         return MapResult(result);
     }
 
     /// <summary>
-    /// Revokes a specific permission from a role profile of the target user.
+    /// Removes a role from the target user account.
+    /// </summary>
+    /// <remarks>
+    /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate role removals.
+    /// **Authorization:** Requires the 'SystemOwner' role AND the 'User.Update' permission.
+    /// </remarks>
+    [HttpDelete("{userId}/roles/{role}")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
+    [RequireIdempotencyHeader]
+    public async Task<IActionResult> RemoveRole(
+        [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
+        [FromRoute] Guid userId,
+        [FromRoute] string role,
+        CancellationToken cancellationToken = default
+        )
+    {
+        var command = new RemoveRoleCommand(userId, role, idempotencyKey);
+        var result = await _sender.Send(command, cancellationToken);
+        return MapResult(result);
+    }
+
+    /// <summary>
+    /// Grants a specific permission directly to the target user account.
+    /// </summary>
+    /// <remarks>
+    /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate grant attempts.
+    /// **Authorization:** Requires the 'SystemOwner' role AND the 'User.Permission.Add' permission.
+    /// </remarks>
+    [HttpPost("{userId}/permissions")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
+    [RequireIdempotencyHeader]
+    public async Task<IActionResult> GrantPermission(
+        [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
+        [FromRoute] Guid userId,
+        [FromBody] GrantPermissionRequest request,
+        CancellationToken cancellationToken = default
+        )
+    {
+        var command = new GrantPermissionCommand(
+            userId, request.Permission, idempotencyKey);
+        var result = await _sender.Send(command, cancellationToken);
+        return MapResult(result);
+    }
+
+    /// <summary>
+    /// Revokes a specific permission from the target user account.
     /// </summary>
     /// <remarks>
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate revoke attempts.
-    /// **Authorization:** Requires the 'Admin' role AND the 'Permissions.Revoke' permission.
+    /// **Authorization:** Requires the 'SystemOwner' role AND the 'User.Permission.Delete' permission.
     /// </remarks>
-    [HttpDelete("{userId}/profiles/{role}/permissions/{permission}")]
+    [HttpDelete("{userId}/permissions/{permission}")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
-    public async Task<IActionResult> RevokePermissionFromProfile(
+    public async Task<IActionResult> RevokePermission(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
         [FromRoute] Guid userId,
-        [FromRoute] Role role,
         [FromRoute] string permission,
         CancellationToken cancellationToken = default
         )
     {
-        var command = new RevokePermissionFromProfileCommand(userId, role, permission, idempotencyKey);
+        var command = new RevokePermissionCommand(userId, permission, idempotencyKey);
         var result = await _sender.Send(command, cancellationToken);
         return MapResult(result);
     }

@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <ProjectReference Include="..\Tomouh.Shared.Contracts\Tomouh.Shared.Contracts.csproj" />
     <ProjectReference Include="..\Tomouh.Shared.Kernel\Tomouh.Shared.Kernel.csproj" />
   </ItemGroup>
   <ItemGroup>

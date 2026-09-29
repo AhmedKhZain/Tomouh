@@ -1,8 +1,8 @@
 using MediatR;
+using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Shared.Kernel.Models;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 using static Tomouh.Auth.Application.Common.AuthenticationCommon;
 
 namespace Tomouh.Auth.Application.Commands.ChangeTFAStatus;
@@ -17,7 +17,7 @@ public class ChangeTFAStatusCommandHandler(
     {
         try
         {
-            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken);
+            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken: cancellationToken);
             if (user is null)
             {
                 return AuthenticationErrors.UserNotFound;
@@ -30,10 +30,10 @@ public class ChangeTFAStatusCommandHandler(
 
             if (tfaResult.IsFailure)
             {
-                return tfaResult.Errors!;
+                return tfaResult.Error!;
             }
 
-            await _userRepository.UpdateAsync(user, cancellationToken);
+            await _userRepository.UpdateAsync(user, cancellationToken: cancellationToken);
 
             return Done.Updated;
         }

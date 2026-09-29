@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Tomouh.Shared.Kernel.Enums;
 
+
 namespace Tomouh.Auth.Domain.Enums;
 
 [JsonConverter(typeof(RoleJsonConverter))]
@@ -14,39 +15,52 @@ public class Role : SmartEnum<Role>
 {
     [BsonIgnore]
     public string NormalizedLowerCaseName { get; init; }
+
     [BsonIgnore]
     public string NormalizedUpperCaseName { get; init; }
-    [BsonIgnore]
-    public List<string> Default { get; init; }
 
-    public static readonly Role SystemOwner = new Role(1, StaticRoleNamesData.SystemOwnerName);
-    public static readonly Role SystemAdmin = new Role(2, StaticRoleNamesData.SystemAdminName);
-    public static readonly Role User = new Role(3, StaticRoleNamesData.UserName);
+    [BsonIgnore]
+    public IReadOnlyList<string> Default { get; init; }
+
+
+
+    // SystemOwner gets everything
+    private static readonly IReadOnlyList<string> SystemOwnerDefaultPermissions =
+    [
+        .. Permissions.User.All
+    ];
+
+    // SystemAdmin gets everything EXCEPT managing permissions (as an example of separation of duties)
+    private static readonly IReadOnlyList<string> SystemAdminDefaultPermissions =
+    [
+        Permissions.User.Read,
+        Permissions.User.ReadAll,
+        .. Permissions.User.StatusAll
+    ];
+
+    // Regular User gets no back-office permissions by default
+    private static readonly IReadOnlyList<string> UserDefaultPermissions =
+    [
+        Permissions.User.Read,
+    ];
+
+    // 2. Instantiate the Roles AFTER the permission lists are defined
+    public static readonly Role SystemOwner = new Role(1, RolesNames.SystemOwnerName);
+    public static readonly Role SystemAdmin = new Role(2, RolesNames.SystemAdminName);
+    public static readonly Role User = new Role(3, RolesNames.UserName);
 
     private Role(int value, string name) : base(name, value)
     {
         NormalizedLowerCaseName = name.ToLowerInvariant();
         NormalizedUpperCaseName = name.ToUpperInvariant();
+
         Default = value switch
         {
-            1 => Permissions.Scholarship.All.Concat(Permissions.FundOrganization.All).ToList(),
-            2 => Permissions.Scholarship.All.Concat(Permissions.FundOrganization.All).ToList(),
-            3 => new List<string>(),
-            _ => new List<string>()
+            1 => SystemOwnerDefaultPermissions,
+            2 => SystemAdminDefaultPermissions,
+            3 => UserDefaultPermissions,
+            _ => []
         };
-    }
-
-    private static readonly List<string> UserDefaultPermissions = new List<string>
-    {
-        Permissions.Scholarship.Read,
-        Permissions.FundOrganization.Read
-    };
-
-    public static class StaticRoleNamesData
-    {
-        public const string SystemOwnerName = "SystemOwner";
-        public const string SystemAdminName = "SystemAdmin";
-        public const string UserName = "User";
     }
 
     /// <summary>

@@ -2,6 +2,6 @@
 {
     public interface ITotalCountIncluded
     {
-        int TotalCount { get; }
+        long TotalCount { get; }
     }
 }

@@ -7,7 +7,7 @@ namespace Tomouh.Auth.Infrastructure.Persistence.Contexts;
 public class AuthContext(IMongoDatabase database) : MongoBaseContext(database)
 {
 
-public string UsersCollectionName => GetCollectionName("Users");
+    public string UsersCollectionName => GetCollectionName("Users");
     public string UserTokensCollectionName => GetCollectionName("UserTokens");
     public string JwtKeysCollectionName => GetCollectionName("JwtKeys");
 
@@ -16,8 +16,5 @@ public string UsersCollectionName => GetCollectionName("Users");
     public IMongoCollection<UserToken> UserTokens => Database.GetCollection<UserToken>(UserTokensCollectionName);
 
     public IMongoCollection<JwtKey> JwtKeys => Database.GetCollection<JwtKey>(JwtKeysCollectionName);
-
-
-
 
 }

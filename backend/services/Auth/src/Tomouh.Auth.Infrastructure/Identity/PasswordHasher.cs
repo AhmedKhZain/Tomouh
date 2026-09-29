@@ -3,7 +3,6 @@ using Microsoft.Extensions.Options;
 using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Auth.Infrastructure.Options;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 
 namespace Tomouh.Auth.Infrastructure.Identity;
 

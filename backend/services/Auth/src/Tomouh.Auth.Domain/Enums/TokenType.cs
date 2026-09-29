@@ -33,45 +33,27 @@ public class TokenType : SmartEnum<TokenType>
 
     internal string? Create()
     {
-        string token;
+        // Match on the token identity, not on raw numeric values, so re-ordering
+        // or adding enum members cannot silently change the generated token shape.
+        if (this == RefreshToken)
+            return GenerateSecureRandomString(128);
 
-        switch (this.Value)
-        {
-            case 4: // RefreshToken
-                token = GenerateSecureRandomString(128);
-                break;
+        if (this == EmailConfirmation || this == PasswordReset)
+            return GenerateSecureRandomString(6);
 
-            case 1: // EmailConfirmation
-                token = GenerateSecureRandomString(6);
-                break;
-            case 2: // PasswordReset
-                token = GenerateSecureRandomString(6);
-                break;
+        if (this == TwoFactorAuthentication)
+            return GenerateNumericCode(6);
 
-            case 3: // TwoFactorAuthentication
-                token = GenerateNumericCode(6);
-                break;
-
-            default:
-                throw new ArgumentException("Unsupported token type");
-        }
-
-        return token;
+        throw new ArgumentException("Unsupported token type");
     }
 
     private static string GenerateSecureRandomString(int length)
     {
         const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        var data = new byte[length];
-        using (var rng = RandomNumberGenerator.Create())
-        {
-            rng.GetBytes(data);
-        }
-
         var result = new StringBuilder(length);
-        foreach (byte b in data)
+        for (var i = 0; i < length; i++)
         {
-            result.Append(chars[b % chars.Length]);
+            result.Append(chars[RandomNumberGenerator.GetInt32(chars.Length)]);
         }
 
         return result.ToString();
@@ -79,8 +61,13 @@ public class TokenType : SmartEnum<TokenType>
 
     private static string GenerateNumericCode(int length)
     {
-        var rng = new Random();
-        return rng.Next((int)Math.Pow(10, length - 1), (int)Math.Pow(10, length)).ToString();
+        var result = new StringBuilder(length);
+        for (var i = 0; i < length; i++)
+        {
+            result.Append((char)('0' + RandomNumberGenerator.GetInt32(10)));
+        }
+
+        return result.ToString();
     }
 
     public class TokenTypeJsonConverter : JsonConverter<TokenType>

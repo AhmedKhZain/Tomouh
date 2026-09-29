@@ -27,7 +27,7 @@ public class AuthenticationResult
         ShowName = user.ShowName;
         IsActive = user.Status.IsActive;
         IsBlocked = user.Status.IsBlocked;
-        RolesNames = user.Profiles.Select(p => p.Role.Name).ToList();
+        RolesNames = user.Roles.Select(r => r.Name).ToList();
         MetaData = user.Metadata;
         Message = message;
     }

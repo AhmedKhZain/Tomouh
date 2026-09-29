@@ -24,12 +24,4 @@
     <ProjectReference Include="..\Tomouh.Auth.Contracts\Tomouh.Auth.Contracts.csproj" />
     <ProjectReference Include="..\Tomouh.Auth.Infrastructure\Tomouh.Auth.Infrastructure.csproj" />
   </ItemGroup>
-	<ItemGroup>
-		<None Update="private_key.pem">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-		</None>
-		<None Update="public_key.pem">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-		</None>
-	</ItemGroup>
 </Project>

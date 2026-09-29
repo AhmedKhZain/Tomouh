@@ -1,3 +1,6 @@
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
+using MongoDB.Bson.Serialization.Serializers;
 using MongoDB.Driver;
 using System.Reflection;
 
@@ -10,6 +13,11 @@ public static class MongoMappingExtensions
     /// </summary>
     public static void ApplyMongoConfigurations(this Assembly assembly)
     {
+        // MongoDB.Bson 3.x refuses to serialize a Guid whose representation is Unspecified.
+        // Register the standard representation before any class map is built so every entity
+        // (including inherited BaseEntity identifiers) uses the same encoding.
+        BsonSerializer.TryRegisterSerializer(typeof(Guid), new GuidSerializer(GuidRepresentation.Standard));
+
         var configurationTypes = GetMappingConfigurationTypes(assembly);
 
         foreach (var type in configurationTypes)

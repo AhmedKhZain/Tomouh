@@ -1,10 +1,8 @@
 ﻿using MediatR;
-using Tomouh.Auth.Application.Common;
+using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Contracts.Responses;
-using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Shared.Kernel.Extensions;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 using static Tomouh.Auth.Application.Common.AuthenticationCommon;
 
 namespace Tomouh.Auth.Application.Queries.CheckEmailExistence;
@@ -17,7 +15,7 @@ public class CheckEmailExistenceQueryHandler(
     {
         try
         {
-            var user = await _userRepository.GetByEmailAsync(request.Email, cancellationToken);
+            var user = await _userRepository.GetByEmailAsync(request.Email, cancellationToken: cancellationToken);
             if (user == null)
                 return AuthenticationErrors.UserNotFound;
 

@@ -1,6 +1,6 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using MongoDB.Driver;
+using Tomouh.Auth.Application.Common;
 using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Auth.Infrastructure.ExternalAuth;
@@ -15,6 +15,7 @@ using Tomouh.Shared.Infrastructure.Features.Identity;
 using Tomouh.Shared.Infrastructure.Features.Persistence;
 using Tomouh.Shared.Infrastructure.OptionsModels;
 using Tomouh.Shared.Kernel.Features;
+using Tomouh.Shared.Kernel.Features.Identity;
 
 namespace Tomouh.Auth.Infrastructure;
 
@@ -29,18 +30,15 @@ public static class DependencyInjection
     {
         InfrastructureJsonRegistry.RegisterConverters();
 
-        var databaseName = configuration["MongoDb:DatabaseName"];
-        if (string.IsNullOrWhiteSpace(databaseName))
-        {
-            databaseName = "TomouhAuth";
-        }
+        services.Configure<AuthenticationOptions>(
+            configuration.GetSection($"AuthenticationSettings:{AuthenticationOptions.SectionName}"));
 
         services
             .AddAuthDatabases(configuration)
             .AddAuthRepositories()
             .AddExternalAuthProviders(configuration)
             .AddHashers(configuration)
-            .AddJwtSigningKey(configuration, databaseName)
+            .AddJwtSigningKey(configuration)
             .AddKeyRotation()
             .AddSharedInfrastructure(configuration);
 
@@ -100,8 +98,7 @@ public static class DependencyInjection
 
     private static IServiceCollection AddJwtSigningKey(
         this IServiceCollection services,
-        IConfiguration configuration,
-        string databaseName)
+        IConfiguration configuration)
     {
         services.Configure<JwtOptions>(
             configuration.GetSection("AuthenticationSettings:JwtSettings"));
@@ -109,11 +106,20 @@ public static class DependencyInjection
         services.Configure<JwtKeyRotationOptions>(
             configuration.GetSection($"AuthenticationSettings:{JwtKeyRotationOptions.SectionName}"));
 
-        services.AddSingleton<IJwtKeyProvider, JwtKeyProvider>();
-        services.AddScoped<IJwtGenerator, JwtGenerator>();
+        // Level 1: process memory. Level 2: Redis. Level 3: MongoDB through IJwtKeyRepository.
+        services.AddSingleton<JwtSigningKeyCache>();
+        services.AddSingleton<AuthJwtActiveKeyCache>();
 
-        services.AddSingleton<IJwtKeyResolver>(sp =>
-            new JwtKeyResolver(sp.GetRequiredService<IMongoClient>(), databaseName));
+        // Key creation side, owned by Auth only.
+        services.AddSingleton<JwtKeyRotationService>();
+
+        // Key consumption side. Auth validates through its own provider (memory to Redis to Mongo)
+        // and never goes through the shared HTTP consumer.
+        services.AddSingleton<IJwtSigningKeyProvider, JwtSigningKeyProvider>();
+        services.AddSingleton<IJwtPublicKeyProvider, JwtPublicKeyProvider>();
+        services.AddSingleton<IJwtKeyResolver, AuthJwtKeyResolver>();
+
+        services.AddScoped<IJwtGenerator, JwtGenerator>();
 
         return services;
     }

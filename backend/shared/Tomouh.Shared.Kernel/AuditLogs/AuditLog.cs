@@ -79,7 +79,7 @@ public class AuditLog : IAudit<string>
         {
             Id = Guid.NewGuid(),
             EntityName = entityName,
-            EntityId = customEntityId ?? originalState.Id?.ToString(),
+            EntityId = customEntityId ?? originalState.Id.ToString(),
             Action = action,
             OldValues = oldValues,
             From = originalState.LastUpdate ?? originalState.CreatedAt,

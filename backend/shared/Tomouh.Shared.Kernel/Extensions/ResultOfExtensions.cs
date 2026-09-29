@@ -1,5 +1,4 @@
 ﻿using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 
 namespace Tomouh.Shared.Kernel.Extensions;
 
@@ -13,16 +12,6 @@ public static class ResultOfExtensions
     {
         return ResultOf<TValue>.FromError(error);
     }
-    public static ResultOf<TValue> ToResultOf<TValue>(this List<Error> errors)
-    {
-        return ResultOf<TValue>.FromErrors(errors);
-    }
-    public static ResultOf<TValue> ToResultOf<TValue>(this IEnumerable<Error> errors)
-    {
-        return ResultOf<TValue>.FromErrors(errors.ToList());
-    }
-
-
     public static ResultOf<TValue> AsDone<TValue>(this TValue value)
     {
         return ResultOf<TValue>.FromValue(value, DoneStatus.Done);

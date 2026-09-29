@@ -1,5 +1,7 @@
-﻿using FluentAssertions;
+using FluentAssertions;
 using Tomouh.Auth.Domain.Events;
+using Tomouh.Shared.Contracts.Auth;
+using Tomouh.Shared.Contracts.Common;
 
 namespace Tomouh.Auth.Domain.UnitTests;
 
@@ -10,7 +12,7 @@ public class UserAccountStatusTests
     #region Block Status Tests
 
     [Fact]
-    public void SetBlockStatus_ToTrue_ShouldBlockUserDeactivateAccountAndRaiseAuditEvent()
+    public void SetBlockStatus_ToTrue_ShouldBlockUserDeactivateAccountAndRaiseBlockAndAuditEvents()
     {
         // Arrange
         var user = UserTestHelpers.CreateDummyUser();
@@ -25,8 +27,9 @@ public class UserAccountStatusTests
         user.Status.IsActive.Should().BeFalse();
         user.Status.BlockedAt.Should().NotBeNull();
 
-        user.IntegrationEvents.Count.Should().Be(initialEventsCount + 1);
+        user.IntegrationEvents.Count.Should().Be(initialEventsCount + 2);
         user.IntegrationEvents.Should().Contain(e => e is AuditLogedEvent);
+        user.IntegrationEvents.Should().Contain(e => e is UserBlockedEvent);
     }
 
     [Fact]
@@ -43,6 +46,8 @@ public class UserAccountStatusTests
         result.IsDone.Should().BeTrue();
         user.Status.IsBlocked.Should().BeFalse();
         user.Status.BlockedAt.Should().BeNull();
+
+        user.IntegrationEvents.Should().Contain(e => e is UserUnblockedEvent);
     }
 
     [Fact]
@@ -77,6 +82,8 @@ public class UserAccountStatusTests
         // Assert
         result.IsDone.Should().BeTrue();
         user.Status.IsActive.Should().BeFalse();
+
+        user.IntegrationEvents.Should().Contain(e => e is UserDeactivatedEvent);
     }
 
     [Fact]
@@ -91,7 +98,7 @@ public class UserAccountStatusTests
 
         // Assert
         result.IsFailure.Should().BeTrue();
-        result.Errors.Should().Contain(UserErrors.CannotActivateBlockedAccount);
+        result.Error.Should().Be(UserErrors.CannotActivateBlockedAccount);
         user.Status.IsActive.Should().BeFalse();
     }
 
@@ -112,6 +119,8 @@ public class UserAccountStatusTests
         result.IsDone.Should().BeTrue();
         user.Status.IsCommentingDisabled.Should().BeTrue();
         user.Status.CommentingDisabledAt.Should().NotBeNull();
+
+        user.IntegrationEvents.Should().Contain(e => e is UserCommentingStatusChangedEvent);
     }
 
     [Fact]
@@ -128,6 +137,8 @@ public class UserAccountStatusTests
         result.IsDone.Should().BeTrue();
         user.Status.IsCommentingDisabled.Should().BeFalse();
         user.Status.CommentingDisabledAt.Should().BeNull();
+
+        user.IntegrationEvents.Should().Contain(e => e is UserCommentingStatusChangedEvent);
     }
 
     #endregion

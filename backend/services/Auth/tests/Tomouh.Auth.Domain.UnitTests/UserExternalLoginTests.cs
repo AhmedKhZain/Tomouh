@@ -1,5 +1,6 @@
-﻿using FluentAssertions;
+using FluentAssertions;
 using Tomouh.Auth.Domain.Entities;
+using Tomouh.Shared.Contracts.Auth;
 
 namespace Tomouh.Auth.Domain.UnitTests;
 
@@ -20,6 +21,8 @@ public class UserExternalLoginTests
         result.IsDone.Should().BeTrue();
         user.ExternalLogins.Should().ContainSingle(l =>
             l.Provider == "GitHub" && l.SubjectId == "github-sub-123");
+
+        user.IntegrationEvents.Should().Contain(e => e is ExternalLoginAddedEvent);
     }
 
     [Fact]
@@ -34,7 +37,7 @@ public class UserExternalLoginTests
 
         // Assert
         result.IsFailure.Should().BeTrue();
-        result.Errors.Should().Contain(UserErrors.ExternalLoginAlreadyExists);
+        result.Error.Should().Be(UserErrors.ExternalLoginAlreadyExists);
     }
 
     #endregion
@@ -54,6 +57,8 @@ public class UserExternalLoginTests
         // Assert
         result.IsDone.Should().BeTrue();
         user.ExternalLogins.Should().NotContain(l => l.Provider == "Google");
+
+        user.IntegrationEvents.Should().Contain(e => e is ExternalLoginRemovedEvent);
     }
 
     [Fact]
@@ -67,7 +72,7 @@ public class UserExternalLoginTests
 
         // Assert
         result.IsFailure.Should().BeTrue();
-        result.Errors.Should().Contain(UserErrors.ExternalLoginNotFound);
+        result.Error.Should().Be(UserErrors.ExternalLoginNotFound);
     }
 
     [Fact]
@@ -87,7 +92,7 @@ public class UserExternalLoginTests
 
         // Assert
         result.IsFailure.Should().BeTrue();
-        result.Errors.Should().Contain(UserErrors.CannotRemoveLastLoginMethod);
+        result.Error.Should().Be(UserErrors.CannotRemoveLastLoginMethod);
         user.ExternalLogins.Should().ContainSingle(l => l.Provider == "Google");
     }
 

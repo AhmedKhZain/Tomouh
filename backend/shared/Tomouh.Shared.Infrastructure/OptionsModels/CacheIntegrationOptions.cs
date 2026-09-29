@@ -12,7 +12,7 @@
 ///    "AbortOnConnectFail": false,
 ///    "ConnectTimeout": 5000,
 ///    "SyncTimeout": 5000,
-///    "InstanceName": "Tomouh_Auth_"
+///    "InstanceName": "Tomouh_"
 ///  }
 /// </code>
 /// </summary>
@@ -65,7 +65,7 @@ public class CacheIntegrationOptions
 
     /// <summary>
     /// Gets or sets an optional prefix for all cache keys to isolate keys between microservices.
-    /// <para>Example: <c>"Tomouh_Auth_"</c></para>
+    /// <para>Example: <c>"Tomouh_"</c></para>
     /// </summary>
     public string? InstanceName { get; set; } = "Tomouh_";
 

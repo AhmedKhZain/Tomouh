@@ -1,12 +1,12 @@
 using MediatR;
 using Tomouh.Auth.Application.Common;
+using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Contracts.Responses;
 using Tomouh.Auth.Domain.Enums;
 using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Shared.Kernel.Extensions;
 using Tomouh.Shared.Kernel.Models;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 
 namespace Tomouh.Auth.Application.Commands.ConfirmEmail;
 
@@ -21,26 +21,28 @@ public class ConfirmEmailCommandHandler(
     {
         try
         {
-            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken);
+            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken: cancellationToken);
+            if (user is null)
+                return AuthenticationCommon.AuthenticationErrors.UserNotFound;
 
             var tokenEntity = await _tokenRepository.GetAsync(
                 userId: user.Id,
                 tokenType: TokenType.EmailConfirmation,
+                isUsed: false,
+                isRevoked: false,
+                includeExpired: false,
                 cancellationToken: cancellationToken);
 
-            user.ConfirmEmail(tokenEntity, request.Token, _tokenHasher);
-
             if (tokenEntity is null)
-            {
                 return AuthenticationCommon.AuthenticationErrors.EmailConfirmationTokenNotFound;
-            }
 
             var confirmResult = user.ConfirmEmail(tokenEntity, request.Token, _tokenHasher);
 
             if (confirmResult.IsFailure)
-                return confirmResult.Errors;
+                return confirmResult.Error!;
 
-            await _userRepository.UpdateAsync(user, cancellationToken);
+            await _tokenRepository.UpdateAsync(tokenEntity, cancellationToken: cancellationToken);
+            await _userRepository.UpdateAsync(user, cancellationToken: cancellationToken);
 
             return new AuthenticationResult(user, "Email confirmed successfully.").AsDone();
         }

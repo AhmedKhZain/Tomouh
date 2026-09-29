@@ -1,21 +1,25 @@
 ﻿using MediatR;
+using Microsoft.Extensions.Options;
+using Tomouh.Auth.Application.Common;
 using Tomouh.Auth.Domain.Events;
 using Tomouh.Shared.Kernel.Features;
-using static Tomouh.Auth.Application.Common.AuthenticationCommon;
 
 namespace Tomouh.Auth.Application.Events.UserEmailFound;
 
 public class UserEmailFoundEventHandler(
     //IUserInterestRepository _userInterestRepository,
-    ICacheService _cacheService
+    ICacheService _cacheService,
+    IOptions<AuthenticationOptions> authenticationOptions
     ) : INotificationHandler<UserEmailFoundEvent>
 {
+    private readonly AuthenticationOptions _authenticationOptions = authenticationOptions.Value;
+
     public async Task Handle(UserEmailFoundEvent notification, CancellationToken cancellationToken)
     {
         await _cacheService.SetAsync(
-                cacheKey: $"{UserOptimisticLoadingCachePrefix}{notification.User.MainEmail.Email}",
+                cacheKey: $"{_authenticationOptions.UserOptimisticLoadingCachePrefix}{notification.User.MainEmail.Email}",
                 notification.User,
-                expiration: UserOptimisticLoadingCacheExpiration
+                expiration: _authenticationOptions.UserOptimisticLoadingCacheExpiration
             );
 
         //var userInterests = await _userInterestRepository.GetAll(

@@ -1,8 +1,7 @@
 using MediatR;
-using Tomouh.Auth.Domain.Interfaces;
+using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Shared.Kernel.Models;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 using static Tomouh.Auth.Application.Common.AuthenticationCommon;
 
 namespace Tomouh.Auth.Application.Commands.SetAccountActivationStatus;
@@ -16,7 +15,7 @@ public class SetAccountActivationStatusCommandHandler(
     {
         try
         {
-            var user = await _userRepository.GetByIdAsync(request.TargetUserId, cancellationToken);
+            var user = await _userRepository.GetByIdAsync(request.TargetUserId, cancellationToken: cancellationToken);
             if (user is null)
             {
                 return AuthenticationErrors.UserNotFound;
@@ -28,10 +27,10 @@ public class SetAccountActivationStatusCommandHandler(
 
             if (statusResult.IsFailure)
             {
-                return statusResult.Errors!;
+                return statusResult.Error!;
             }
 
-            await _userRepository.UpdateAsync(user, cancellationToken);
+            await _userRepository.UpdateAsync(user, cancellationToken: cancellationToken);
 
             return Done.Updated;
         }

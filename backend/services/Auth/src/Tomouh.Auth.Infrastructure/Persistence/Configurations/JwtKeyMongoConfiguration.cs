@@ -32,10 +32,10 @@ public class JwtKeyMongoConfiguration : IMongoMappingConfiguration
                     typeof(JwtKey).GetProperty(nameof(JwtKey.KeyId))!,
                     typeof(JwtKey).GetProperty(nameof(JwtKey.PrivateKeyPem))!,
                     typeof(JwtKey).GetProperty(nameof(JwtKey.PublicKeyPem))!,
-                    typeof(BaseEntity<Guid>).GetProperty(nameof(BaseEntity<Guid>.CreatedAt))!,
+                    typeof(BaseEntity).GetProperty(nameof(BaseEntity.CreatedAt))!,
                     typeof(JwtKey).GetProperty(nameof(JwtKey.ExpiresAt))!,
                     typeof(JwtKey).GetProperty(nameof(JwtKey.IsActive))!,
-                    typeof(BaseEntity<Guid>).GetProperty(nameof(BaseEntity<Guid>.CreatedBy))!
+                    typeof(BaseEntity).GetProperty(nameof(BaseEntity.CreatedBy))!
                 });
             });
         }
@@ -77,12 +77,12 @@ public class JwtKeyMongoConfiguration : IMongoMappingConfiguration
 
     private static void RegisterBaseMap()
     {
-        if (BsonClassMap.IsClassMapRegistered(typeof(BaseEntity<Guid>)))
+        if (BsonClassMap.IsClassMapRegistered(typeof(BaseEntity)))
         {
             return;
         }
 
-        BsonClassMap.RegisterClassMap<BaseEntity<Guid>>(cm =>
+        BsonClassMap.RegisterClassMap<BaseEntity>(cm =>
         {
             cm.AutoMap();
             var id = cm.GetMemberMap(x => x.Id);

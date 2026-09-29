@@ -1,20 +1,11 @@
 ﻿namespace Tomouh.Shared.Kernel.BaseTypes;
 
 /// <summary>
-/// Defines a contract for auditing properties on entities.
+/// Defines the audit information shared by every auditable entity.
+/// Identifiers are always <see cref="Guid"/> values.
 /// </summary>
-public interface IAuditable
+public interface IAuditable : IEntity
 {
-    object Id { get; }
-    DateTime CreatedAt { get; }
     DateTime? LastUpdate { get; }
     Guid? CreatedBy { get; }
-}
-
-/// <summary>
-/// Defines a generic contract for auditing with a specific identifier type.
-/// </summary>
-public interface IAuditable<out TId> : IAuditable, IEntity<TId>
-{
-    new TId Id { get; }
 }

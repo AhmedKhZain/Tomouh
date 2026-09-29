@@ -1,4 +1,4 @@
-﻿using Tomouh.Shared.Kernel.ResultOf.Errors;
+﻿using Tomouh.Shared.Kernel.ResultOf;
 
 namespace Tomouh.Auth.Domain;
 
@@ -6,19 +6,31 @@ public static class UserErrors
 {
     public static readonly Error PermissionAlreadyExists = Error.Conflict(
         code: "User.PermissionAlreadyExists",
-        description: "The user profile already has this permission.");
+        description: "The user already has this permission.");
 
     public static readonly Error PermissionDoesNotExist = Error.Conflict(
         code: "User.PermissionDoesNotExist",
-        description: "The specified permission does not exist on this profile.");
+        description: "The specified permission does not exist on this user.");
 
-    public static readonly Error ProfileNotFound = Error.NotFound(
-        code: "User.ProfileNotFound",
-        description: "The profile for the specified role was not found.");
+    public static readonly Error InvalidRole = Error.Conflict(
+        code: "User.InvalidRole",
+        description: "The provided role is not valid.");
 
-    public static readonly Error ProfileAlreadyExists = Error.Conflict(
-        code: "User.ProfileAlreadyExists",
-        description: "A profile with this role already exists for this user.");
+    public static readonly Error RoleNotFound = Error.NotFound(
+        code: "User.RoleNotFound",
+        description: "The user does not hold the specified role.");
+
+    public static readonly Error RoleAlreadyExists = Error.Conflict(
+        code: "User.RoleAlreadyExists",
+        description: "The user already holds this role.");
+
+    public static readonly Error CannotRemoveLastRole = Error.Conflict(
+        code: "User.CannotRemoveLastRole",
+        description: "A user must keep at least one role.");
+
+    public static readonly Error InvalidPrivacyField = Error.Conflict(
+        code: "User.InvalidPrivacyField",
+        description: "The provided account field cannot have its visibility changed.");
 
     public static readonly Error EmptyPassword = Error.Conflict(
         code: "User.EmptyPassword",

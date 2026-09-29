@@ -27,7 +27,7 @@ public static class CacheServiceExtensions
     ///     "AbortOnConnectFail": false,
     ///     "ConnectTimeout": 5000,
     ///     "SyncTimeout": 5000,
-    ///     "InstanceName": "Tomouh_Auth_"
+    ///     "InstanceName": "Tomouh_"
     ///   }
     /// }
     ///

@@ -1,4 +1,4 @@
-﻿using MongoDB.Bson.Serialization.Attributes;
+using MongoDB.Bson.Serialization.Attributes;
 using System.Text.Json.Serialization;
 using Tomouh.Auth.Domain.Enums;
 using Tomouh.Auth.Domain.Events;
@@ -12,15 +12,19 @@ using Tomouh.Shared.Kernel.ResultOf;
 
 namespace Tomouh.Auth.Domain.Entities;
 
-public class User : AuditableAggregateRoot<Guid>
+[BsonIgnoreExtraElements]
+public class User : AuditableAggregateRoot
 {
     public static readonly string NameOfUser = typeof(User).Name;
-    public static readonly string NameOfUserProfile = $"{NameOfUser}:{typeof(UserProfile).Name}";
 
     public Name Name { get; private set; } = null!;
     public TFAStatus TFA { get; private set; } = null!;
     public EmailStatus MainEmail { get; private set; } = null!;
     public AccountStatus Status { get; private set; } = null!;
+
+    private HashSet<string> _permissions = new(StringComparer.OrdinalIgnoreCase);
+    [JsonPropertyName("permissions")]
+    public IReadOnlyCollection<string> Permissions => _permissions;
 
     // Computed property combining FirstName and LastName dynamically
     [JsonIgnore]
@@ -40,16 +44,22 @@ public class User : AuditableAggregateRoot<Guid>
     private string? PasswordHash => _passwordHash;
     public string? ProfilePhotoPath { get; private set; }
 
-    private List<UserProfile> _profiles = new();
-    [JsonPropertyName("profiles")]
-    public IReadOnlyCollection<UserProfile> Profiles => _profiles.AsReadOnly();
+    private HashSet<Role> _roles = new();
+    [JsonPropertyName("roles")]
+    public IReadOnlyCollection<Role> Roles => _roles;
+
+    /// <summary>
+    /// Field-level visibility settings owned by the account holder.
+    /// Every field, including the name parts, can be private.
+    /// </summary>
+    public AccountPrivacy Privacy { get; private set; } = AccountPrivacy.Public;
 
     private HashSet<AccountMetadata> _metadata = new();
     [JsonPropertyName("metadata")]
     public IReadOnlyCollection<AccountMetadata> Metadata => _metadata;
 
-    // Private Constructor للـ Standard Registration
-    // Private Constructor للـ Standard Registration
+    // Private Constructor ??? Standard Registration
+    // Private Constructor ??? Standard Registration
     private User(
         string showName,
         string firstName,
@@ -67,7 +77,8 @@ public class User : AuditableAggregateRoot<Guid>
         TFA = new TFAStatus();
         Status = new AccountStatus();
         ProfilePhotoPath = profilePhotoPath;
-        _profiles = new List<UserProfile>();
+        _roles = new HashSet<Role>();
+        Privacy = AccountPrivacy.Public;
         _externalLogins = new List<ExternalLogin>();
 
         if (initialExternalLogin is not null)
@@ -75,7 +86,9 @@ public class User : AuditableAggregateRoot<Guid>
             _externalLogins.Add(initialExternalLogin);
         }
 
-        AddProfile(Role.User, Id);
+        // Every account starts with the base role and its default permissions.
+        _roles.Add(Role.User);
+        _permissions.UnionWith(Role.User.Default);
     }
 
     public static ResultOf<User> CreateLocal(
@@ -91,7 +104,7 @@ public class User : AuditableAggregateRoot<Guid>
 
         if (passwordResult.IsFailure)
         {
-            return passwordResult.Errors;
+            return passwordResult.Error!;
         }
 
         user.AddIntegrationEvent(new UserCreatedEvent(
@@ -157,6 +170,13 @@ public class User : AuditableAggregateRoot<Guid>
         }
 
         _externalLogins.Add(ExternalLogin.Create(provider, subjectId));
+
+        AddIntegrationEvent(new ExternalLoginAddedEvent(
+            UserId: Id,
+            Provider: provider,
+            SubjectId: subjectId,
+            Timestamp: DateTime.UtcNow));
+
         MarkUpdated();
 
         return Done.Default;
@@ -178,6 +198,13 @@ public class User : AuditableAggregateRoot<Guid>
         }
 
         _externalLogins.Remove(existing);
+
+        AddIntegrationEvent(new ExternalLoginRemovedEvent(
+            UserId: Id,
+            Provider: existing.Provider,
+            SubjectId: existing.SubjectId,
+            Timestamp: DateTime.UtcNow));
+
         MarkUpdated();
 
         return Done.Default;
@@ -196,10 +223,12 @@ public class User : AuditableAggregateRoot<Guid>
         TFAStatus tfa,
         AccountStatus status,
         string? passwordHash,
-        IReadOnlyCollection<UserProfile>? profiles,
+        IReadOnlyCollection<Role>? roles,
         IReadOnlyCollection<ExternalLogin>? externalLogins,
         string? profilePhotoPath,
+        AccountPrivacy? privacy,
         IReadOnlyCollection<AccountMetadata>? metadata,
+        IReadOnlyCollection<string>? permissions,
         DateTime? lastUpdate,
         DateTime createdAt,
         Guid? createdBy) : base(id, null)
@@ -211,9 +240,13 @@ public class User : AuditableAggregateRoot<Guid>
         Status = status;
         _passwordHash = passwordHash;
         ProfilePhotoPath = profilePhotoPath;
-        _profiles = profiles?.ToList() ?? new List<UserProfile>();
+        _roles = roles is null ? new HashSet<Role>() : new HashSet<Role>(roles);
+        Privacy = privacy ?? AccountPrivacy.Public;
         _externalLogins = externalLogins?.ToList() ?? new List<ExternalLogin>();
         _metadata = metadata is null ? new HashSet<AccountMetadata>() : new HashSet<AccountMetadata>(metadata);
+        _permissions = permissions is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(permissions, StringComparer.OrdinalIgnoreCase);
         CreatedAt = createdAt;
         LastUpdate = lastUpdate;
         CreatedBy = createdBy;
@@ -221,158 +254,214 @@ public class User : AuditableAggregateRoot<Guid>
 
     #endregion
 
-    #region Profile Management
+    #region Roles Management
 
     /// <summary>
-    /// Adds a new user profile for a specific role and triggers a creation audit log event via integration messaging.
+    /// Adds a role directly to the user account and aggregates the role's default permissions.
+    /// Roles live on the user itself; there are no separate profile entities.
     /// </summary>
-    /// <param name="role">The role associated with the new profile.</param>
+    /// <param name="role">The role to add.</param>
     /// <param name="executedByUserId">The unique identifier of the user performing this action.</param>
-    /// <returns>A result indicating success (Done) or an error if the profile already exists or audit logging fails.</returns>
-    public ResultOf<Done> AddProfile(Role role, Guid executedByUserId)
+    /// <returns>A result indicating success (Done) or an error when the role is invalid or already held.</returns>
+    public ResultOf<Done> AddRole(Role role, Guid executedByUserId)
     {
-        if (_profiles.Any(p => p.Role == role))
+        if (role is null)
         {
-            return UserErrors.ProfileAlreadyExists;
+            return UserErrors.InvalidRole;
         }
 
-        var newProfile = new UserProfile(role, createdBy: executedByUserId);
-        _profiles.Add(newProfile);
-        newProfile.MarkUpdated();
+        if (_roles.Contains(role))
+        {
+            return UserErrors.RoleAlreadyExists;
+        }
 
         var audit = AuditLog.Create(
-            originalState: newProfile,
-            action: AuditActionType.Create,
-            editedEntityName: NameOfUserProfile,
-            customEntityId: $"{this.Id}_{role.NormalizedLowerCaseName}"
+            originalState: this,
+            action: AuditActionType.Update,
+            editedEntityName: NameOfUser,
+            customEntityId: Id.ToString()
         );
+
+        _roles.Add(role);
+        _permissions.UnionWith(role.Default);
 
         audit.SetCreator(executedByUserId);
         AddIntegrationEvent(new AuditLogedEvent(audit));
+        MarkUpdated();
 
-        return Done.Default;
+        return Done.Created;
     }
+
     /// <summary>
-    /// Grants a specific permission to an existing profile and triggers an update audit log event.
+    /// Removes a role from the user account and drops the role's default permissions.
+    /// The last remaining role cannot be removed.
     /// </summary>
-    /// <param name="role">The role associated with the profile.</param>
+    /// <param name="role">The role to remove.</param>
+    /// <param name="executedByUserId">The unique identifier of the user performing this action.</param>
+    /// <returns>A result indicating success (Done) or an error when the role is not held or is the last one.</returns>
+    public ResultOf<Done> RemoveRole(Role role, Guid executedByUserId)
+    {
+        if (role is null)
+        {
+            return UserErrors.InvalidRole;
+        }
+
+        if (!_roles.Contains(role))
+        {
+            return UserErrors.RoleNotFound;
+        }
+
+        if (_roles.Count == 1)
+        {
+            return UserErrors.CannotRemoveLastRole;
+        }
+
+        var audit = AuditLog.Create(
+            originalState: this,
+            action: AuditActionType.Update,
+            editedEntityName: NameOfUser,
+            customEntityId: Id.ToString()
+        );
+
+        _roles.Remove(role);
+        _permissions.ExceptWith(role.Default);
+
+        audit.SetCreator(executedByUserId);
+        AddIntegrationEvent(new AuditLogedEvent(audit));
+        MarkUpdated();
+
+        return Done.Updated;
+    }
+
+    /// <summary>
+    /// Determines whether the user holds the specified role.
+    /// </summary>
+    public bool HasRole(Role role) => _roles.Contains(role);
+
+    #endregion
+
+    #region Permissions Management
+
+    /// <summary>
+    /// Grants a specific permission to the user and triggers the associated audit and integration events.
+    /// </summary>
     /// <param name="permission">The permission string to be granted.</param>
     /// <param name="executedByUserId">The unique identifier of the user performing this action.</param>
-    /// <returns>A result indicating success (Done) or an error if the profile is not found or permission already exists.</returns>
-    public ResultOf<Done> GrantPermissionToProfile(Role role, string permission, Guid executedByUserId)
+    /// <returns>A result indicating success (Done) or an error if the permission already exists.</returns>
+    public ResultOf<Done> GrantPermission(string permission, Guid executedByUserId)
     {
-        var profile = _profiles.FirstOrDefault(p => p.Role == role);
-        if (profile is null) return UserErrors.ProfileNotFound;
-        if (profile.HasPermission(permission)) return UserErrors.PermissionAlreadyExists;
+        if (!_permissions.Add(permission))
+        {
+            return UserErrors.PermissionAlreadyExists;
+        }
 
         var audit = AuditLog.Create(
-            originalState: profile,
+            originalState: this,
             action: AuditActionType.Update,
-            editedEntityName: NameOfUserProfile,
-            customEntityId: $"{this.Id}_{role.NormalizedLowerCaseName}"
+            editedEntityName: NameOfUser,
+            customEntityId: Id.ToString()
         );
-
-        profile.GrantPermission(permission);
 
         audit.SetCreator(executedByUserId);
         AddIntegrationEvent(new AuditLogedEvent(audit));
-        profile.MarkUpdated();
-        this.MarkUpdated();
+        AddIntegrationEvent(new UserPermissionsChangedEvent(
+            UserId: Id,
+            Permission: permission,
+            IsGranted: true,
+            Timestamp: DateTime.UtcNow,
+            ChangedBy: executedByUserId));
+
+        MarkUpdated();
 
         return Done.Default;
     }
 
     /// <summary>
-    /// Revokes a specific permission from an existing profile and triggers an update audit log event.
+    /// Revokes a specific permission from the user and triggers the associated audit and integration events.
     /// </summary>
-    /// <param name="role">The role associated with the profile.</param>
     /// <param name="permission">The permission string to be revoked.</param>
     /// <param name="executedByUserId">The unique identifier of the user performing this action.</param>
-    /// <returns>A result indicating success (Done) or an error if the profile or permission is not found.</returns>
-    public ResultOf<Done> RevokePermissionFromProfile(Role role, string permission, Guid executedByUserId)
+    /// <returns>A result indicating success (Done) or an error if the permission does not exist.</returns>
+    public ResultOf<Done> RevokePermission(string permission, Guid executedByUserId)
     {
-        var profile = _profiles.FirstOrDefault(p => p.Role == role);
-        if (profile is null) return UserErrors.ProfileNotFound;
-        if (!profile.HasPermission(permission)) return UserErrors.PermissionDoesNotExist;
-
-        var audit = AuditLog.Create(
-            originalState: profile,
-            action: AuditActionType.Update,
-            editedEntityName: NameOfUserProfile,
-            customEntityId: $"{this.Id}_{role.NormalizedLowerCaseName}"
-        );
-
-        profile.RevokePermission(permission);
-
-        audit.SetCreator(executedByUserId);
-        AddIntegrationEvent(new AuditLogedEvent(audit));
-        profile.MarkUpdated();
-        this.MarkUpdated();
-
-        return Done.Default;
-    }
-
-    /// <summary>
-    /// Adds or updates a metadata key-value pair for an existing profile and triggers an update audit log event.
-    /// </summary>
-    /// <param name="role">The role associated with the profile.</param>
-    /// <param name="key">The metadata key configuration entry.</param>
-    /// <param name="value">The metadata value payload linked to the entry key.</param>
-    /// <param name="executedByUserId">The unique identifier of the user performing this action.</param>
-    /// <returns>A result indicating success (Done) or an error if the profile is not found.</returns>
-    public ResultOf<Done> AddOrUpdateProfileMetadata(Role role, string key, string value, AccountMetadataType type, bool isPublic, Guid executedByUserId)
-    {
-        var profile = _profiles.FirstOrDefault(p => p.Role == role);
-        if (profile is null) return UserErrors.ProfileNotFound;
-
-        var audit = AuditLog.Create(
-            originalState: profile,
-            action: AuditActionType.Update,
-            editedEntityName: NameOfUserProfile,
-            customEntityId: $"{this.Id}_{role.NormalizedLowerCaseName}"
-        );
-
-        profile.AddOrUpdateMetadata(key, value, type, isPublic);
-
-        audit.SetCreator(executedByUserId);
-        AddIntegrationEvent(new AuditLogedEvent(audit));
-        profile.MarkUpdated();
-        this.MarkUpdated();
-
-        return Done.Default;
-    }
-
-    /// <summary>
-    /// Removes a metadata key from an existing profile and triggers an update audit log event.
-    /// </summary>
-    /// <param name="role">The role associated with the profile.</param>
-    /// <param name="key">The metadata key entry configuration to be removed.</param>
-    /// <param name="executedByUserId">The unique identifier of the user performing this action.</param>
-    /// <returns>A result indicating success (Done) or an error if the profile or key metadata entry is not found.</returns>
-    public ResultOf<Done> RemoveProfileMetadata(Role role, string key, Guid executedByUserId)
-    {
-        var profile = _profiles.FirstOrDefault(p => p.Role == role);
-        if (profile is null) return UserErrors.ProfileNotFound;
-
-        var audit = AuditLog.Create(
-            originalState: profile,
-            action: AuditActionType.Update,
-            editedEntityName: NameOfUserProfile,
-            customEntityId: $"{this.Id}_{role.NormalizedLowerCaseName}"
-        );
-
-        if (!profile.RemoveMetadata(key))
+        if (!_permissions.Remove(permission))
         {
             return UserErrors.PermissionDoesNotExist;
         }
 
+        var audit = AuditLog.Create(
+            originalState: this,
+            action: AuditActionType.Update,
+            editedEntityName: NameOfUser,
+            customEntityId: Id.ToString()
+        );
+
         audit.SetCreator(executedByUserId);
         AddIntegrationEvent(new AuditLogedEvent(audit));
-        profile.MarkUpdated();
-        this.MarkUpdated();
+        AddIntegrationEvent(new UserPermissionsChangedEvent(
+            UserId: Id,
+            Permission: permission,
+            IsGranted: false,
+            Timestamp: DateTime.UtcNow,
+            ChangedBy: executedByUserId));
+
+        MarkUpdated();
 
         return Done.Default;
     }
+
+    /// <summary>
+    /// Determines whether the user currently holds the specified permission.
+    /// </summary>
+    /// <param name="permission">The permission string to check.</param>
+    /// <returns>True when the permission is granted; otherwise false.</returns>
+    public bool HasPermission(string permission) => _permissions.Contains(permission);
+
+    #endregion
+
+    #region Privacy Management
+
+    /// <summary>
+    /// Sets whether a single account field is visible to other users.
+    /// Every field, including the individual name parts, can be private.
+    /// </summary>
+    /// <param name="field">One of the names defined by <see cref="AccountFields"/>.</param>
+    /// <param name="isPublic">True to expose the field, false to hide it from other users.</param>
+    /// <param name="executedByUserId">The unique identifier of the user performing this action.</param>
+    public ResultOf<Done> SetFieldVisibility(string field, bool isPublic, Guid executedByUserId)
+    {
+        if (!AccountFields.IsValid(field))
+        {
+            return UserErrors.InvalidPrivacyField;
+        }
+
+        var normalized = AccountFields.Normalize(field);
+
+        if (Privacy.IsPublic(normalized) == isPublic)
+        {
+            return Done.Default;
+        }
+
+        var audit = AuditLog.Create(
+            originalState: this,
+            action: AuditActionType.Update,
+            editedEntityName: NameOfUser,
+            customEntityId: Id.ToString()
+        );
+
+        Privacy = Privacy.WithVisibility(normalized, isPublic);
+
+        audit.SetCreator(executedByUserId);
+        AddIntegrationEvent(new AuditLogedEvent(audit));
+        MarkUpdated();
+
+        return Done.Updated;
+    }
+
+    /// <summary>
+    /// Tells whether a field is publicly visible regardless of who is looking.
+    /// </summary>
+    public bool IsFieldPublic(string field) => Privacy.IsPublic(field);
 
     #endregion
 
@@ -385,7 +474,7 @@ public class User : AuditableAggregateRoot<Guid>
     /// <param name="value">The metadata value payload linked to the entry key.</param>
     /// <param name="executedByUserId">The unique identifier of the user performing this action.</param>
     /// <returns>A result indicating success (Done) or an error if audit logging fails.</returns>
-    public ResultOf<Done> AddOrUpdateMetadata(Role role, string key, string value, AccountMetadataType type, bool isPublic, Guid executedByUserId)
+    public ResultOf<Done> AddOrUpdateMetadata(string key, string value, AccountMetadataType type, bool isPublic)
     {
         var audit = AuditLog.Create(
             originalState: this,
@@ -404,10 +493,10 @@ public class User : AuditableAggregateRoot<Guid>
         }
         else
         {
-            _metadata.Add(new AccountMetadata(key, value, isPublic: true, createdAt: DateTime.UtcNow, metadataType: type));
+            _metadata.Add(new AccountMetadata(key, value, isPublic: isPublic, createdAt: DateTime.UtcNow, metadataType: type));
         }
 
-        audit.SetCreator(executedByUserId);
+        audit.SetCreator(Id);
         AddIntegrationEvent(new AuditLogedEvent(audit));
         MarkUpdated();
 
@@ -420,7 +509,7 @@ public class User : AuditableAggregateRoot<Guid>
     /// <param name="key">The metadata key entry configuration to be removed.</param>
     /// <param name="executedByUserId">The unique identifier of the user performing this action.</param>
     /// <returns>A result indicating success (Done) or an error if the key metadata entry is not found.</returns>
-    public ResultOf<Done> RemoveMetadata(string key, Guid executedByUserId)
+    public ResultOf<Done> RemoveMetadata(string key)
     {
         var existing = _metadata.FirstOrDefault(m => m.Key == key);
 
@@ -438,7 +527,7 @@ public class User : AuditableAggregateRoot<Guid>
 
         _metadata.Remove(existing);
 
-        audit.SetCreator(executedByUserId);
+        audit.SetCreator(Id);
         AddIntegrationEvent(new AuditLogedEvent(audit));
         MarkUpdated();
 
@@ -470,7 +559,7 @@ public class User : AuditableAggregateRoot<Guid>
         var passwordHashResult = passwordHasher.HashPassword(password);
         if (passwordHashResult.IsFailure)
         {
-            return passwordHashResult.Errors;
+            return passwordHashResult.Error!;
         }
 
         _passwordHash = passwordHashResult.Value;
@@ -485,7 +574,7 @@ public class User : AuditableAggregateRoot<Guid>
         string tokenValue,
         ITokenHasher hasher)
     {
-        if (token is null || token.TokenType == TokenType.EmailConfirmation)
+        if (token is null || token.TokenType != TokenType.EmailConfirmation)
         {
             return UserErrors.InvalidTokenType;
         }
@@ -504,19 +593,11 @@ public class User : AuditableAggregateRoot<Guid>
         var markUsedResult = token.MarkUsed(tokenValue, hasher);
         if (markUsedResult.IsFailure)
         {
-            return markUsedResult.Errors;
+            return markUsedResult.Error!;
         }
 
         MainEmail = new EmailStatus(MainEmail.Email, true, DateTime.UtcNow);
         AddIntegrationEvent(new AuditLogedEvent(audit));
-        AddIntegrationEvent(new UserTokenCreatedEvent(
-            UserId: Id,
-            UserEmail: MainEmail.Email,
-            ShowName: Name.ShowName,
-            PlainToken: tokenValue,
-            TokenType: Enum.Parse<CommmonTokenType>(token.TokenType.Name),
-            ExpiresAt: DateTime.UtcNow.Add(token.TokenType.Expiration)
-        ));
         MarkUpdated();
         return Done.Default;
     }
@@ -534,20 +615,25 @@ public class User : AuditableAggregateRoot<Guid>
         var tokenCreateResult = UserToken.Create(Id, tokenType, hasher, out plainToken);
         if (tokenCreateResult.IsFailure)
         {
-            return tokenCreateResult.Errors;
+            return tokenCreateResult.Error!;
         }
 
         var tokenEntity = tokenCreateResult.Value;
         var expiresAt = tokenEntity.CreatedAt.Add(tokenType.Expiration);
 
-        AddIntegrationEvent(new UserTokenCreatedEvent(
-            UserId: Id,
-            UserEmail: MainEmail.Email,
-            ShowName: Name.ShowName,
-            PlainToken: plainToken,
-            TokenType: Enum.Parse<CommmonTokenType>(tokenEntity.TokenType.Name),
-            ExpiresAt: expiresAt
-        ));
+        // Refresh tokens are delivered via an HttpOnly cookie and have no notification-channel
+        // counterpart in CommmonTokenType, so they must not be parsed into a token event.
+        if (Enum.TryParse<CommmonTokenType>(tokenEntity.TokenType.Name, out var commonTokenType))
+        {
+            AddIntegrationEvent(new UserTokenCreatedEvent(
+                UserId: Id,
+                UserEmail: MainEmail.Email,
+                ShowName: Name.ShowName,
+                PlainToken: plainToken,
+                TokenType: commonTokenType,
+                ExpiresAt: expiresAt
+            ));
+        }
 
         return tokenEntity;
     }
@@ -617,6 +703,12 @@ public class User : AuditableAggregateRoot<Guid>
 
         TFA = new TFAStatus(isEnabled, isEnabled ? DateTime.UtcNow : null);
 
+        AddIntegrationEvent(new UserTfaStatusChangedEvent(
+            UserId: Id,
+            IsTfaEnabled: isEnabled,
+            Timestamp: DateTime.UtcNow,
+            TfaEnabledAt: isEnabled ? DateTime.UtcNow : null));
+
         MarkUpdated();
         AddIntegrationEvent(new AuditLogedEvent(audit));
 
@@ -658,6 +750,15 @@ public class User : AuditableAggregateRoot<Guid>
             Status.IsBlocked,
             Status.BlockedAt);
 
+        if (isActive)
+        {
+            AddIntegrationEvent(new UserActivatedEvent(Id, DateTime.UtcNow, executedByUserId));
+        }
+        else
+        {
+            AddIntegrationEvent(new UserDeactivatedEvent(Id, DateTime.UtcNow, executedByUserId));
+        }
+
         audit.SetCreator(executedByUserId);
         AddIntegrationEvent(new AuditLogedEvent(audit));
         MarkUpdated();
@@ -691,6 +792,12 @@ public class User : AuditableAggregateRoot<Guid>
             isDisabled ? DateTime.UtcNow : null,
             Status.IsBlocked,
             Status.BlockedAt);
+
+        AddIntegrationEvent(new UserCommentingStatusChangedEvent(
+            UserId: Id,
+            IsCommentingDisabled: isDisabled,
+            Timestamp: DateTime.UtcNow,
+            ChangedBy: executedByUserId));
 
         audit.SetCreator(executedByUserId);
         AddIntegrationEvent(new AuditLogedEvent(audit));
@@ -726,6 +833,15 @@ public class User : AuditableAggregateRoot<Guid>
             isBlocked,
             isBlocked ? DateTime.UtcNow : null);
 
+        if (isBlocked)
+        {
+            AddIntegrationEvent(new UserBlockedEvent(Id, DateTime.UtcNow, executedByUserId));
+        }
+        else
+        {
+            AddIntegrationEvent(new UserUnblockedEvent(Id, DateTime.UtcNow, executedByUserId));
+        }
+
         audit.SetCreator(executedByUserId);
         AddIntegrationEvent(new AuditLogedEvent(audit));
         MarkUpdated();
@@ -755,6 +871,15 @@ public class User : AuditableAggregateRoot<Guid>
             Status.CommentingDisabledAt,
             false,
             null);
+
+        if (isActive)
+        {
+            AddIntegrationEvent(new UserActivatedEvent(Id, DateTime.UtcNow, executedByUserId));
+        }
+        else
+        {
+            AddIntegrationEvent(new UserDeactivatedEvent(Id, DateTime.UtcNow, executedByUserId));
+        }
 
         audit.SetCreator(executedByUserId);
         AddIntegrationEvent(new AuditLogedEvent(audit));

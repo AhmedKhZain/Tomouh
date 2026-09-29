@@ -2,43 +2,45 @@ namespace Tomouh.Shared.Kernel.Enums;
 
 public static class Permissions
 {
-    // Scholarship Module
-    public static class Scholarship
-    {
-        public const string Read = "Scholarship.Read";
-        public const string Add = "Scholarship.Add";
-        public const string Update = "Scholarship.Update";
-        public const string Delete = "Scholarship.Delete";
-        public const string Restore = "Scholarship.Restore";
-        public static List<string> All = new() { Read, Add, Update, Delete, Restore };
-    }
-
-    // Fund Organization Module
-    public static class FundOrganization
-    {
-        public const string Read = "FundOrganization.Read";
-        public const string Add = "FundOrganization.Add";
-        public const string Update = "FundOrganization.Update";
-        public const string Delete = "FundOrganization.Delete";
-        public const string Restore = "FundOrganization.Restore";
-        public static List<string> All = new() { Read, Add, Update, Delete, Restore };
-    }
     public static class User
     {
-        public const string Read = "User.Read";
-        public const string Add = "User.Add";
-        public const string Update = "User.Update";
-        public const string Delete = "User.Delete";
-        public const string Restore = "User.Restore";
-        public static List<string> All = new() { Read, Add, Update, Delete, Restore };
+        private const string UserPrefixName = "User.";
+        private const string PermissionPrefixName = "User.Permission.";
+        private const string StatusPrefixName = "User.Status.";
+        private const string RolePrefixName = "User.Role.";
+
+        public const string Read = $"{UserPrefixName}Read";
+        public const string ReadAll = $"{UserPrefixName}ReadAll";
+        public const string Add = $"{UserPrefixName}Add";
+        public const string Update = $"{UserPrefixName}Update";
+        public const string Delete = $"{UserPrefixName}Delete";
+        public const string Restore = $"{UserPrefixName}Restore";
+
+        public const string ReadPrivates = $"{UserPrefixName}ReadPrivates";
+
+        public const string AddPermission = $"{PermissionPrefixName}Add";
+        public const string DeletePermission = $"{PermissionPrefixName}Delete";
+
+
+        public const string SetBlockStatus = $"{StatusPrefixName}SetBlock";
+        public const string SetActivationStatus = $"{StatusPrefixName}SetActivation";
+        public const string SetCommentingStatus = $"{StatusPrefixName}SetCommenting";
+        public const string AddRole = $"{RolePrefixName}Add";
+        public const string RemoveRole = $"{RolePrefixName}Remove";
+
+        // Lists
+        public static readonly IReadOnlyList<string> UserAll = [Read, ReadAll, Add, Update, Delete, Restore, ReadPrivates];
+        public static readonly IReadOnlyList<string> PermissionAll = [AddPermission, DeletePermission];
+        public static readonly IReadOnlyList<string> StatusAll = [SetBlockStatus, SetActivationStatus, SetCommentingStatus];
+
+        // Combined List
+        public static readonly IReadOnlyList<string> All = [.. UserAll, .. PermissionAll, .. StatusAll];
     }
-    public static class UserProfile
-    {
-        public const string Read = "UserProfile.Read";
-        public const string Update = "UserProfile.Update";
-        public const string Delete = "UserProfile.Delete";
-        public const string Restore = "UserProfile.Restore";
-        public const string Add = "UserProfile.Add";
-        public static List<string> All = new() { Read, Update, Delete, Restore, Add };
-    }
+}
+
+public static class RolesNames
+{
+    public const string SystemOwnerName = "SystemOwner";
+    public const string SystemAdminName = "SystemAdmin";
+    public const string UserName = "User";
 }

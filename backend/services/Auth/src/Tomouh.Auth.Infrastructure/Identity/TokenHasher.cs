@@ -1,8 +1,7 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 
 namespace Tomouh.Auth.Infrastructure.Identity;
 
@@ -35,7 +34,7 @@ public class TokenHasher : ITokenHasher
         {
             var computedHashResult = Hash(value);
             if (computedHashResult.IsFailure)
-                return computedHashResult.Errors;
+                return computedHashResult.Error!;
 
             var isMatched = CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(computedHashResult.Value),

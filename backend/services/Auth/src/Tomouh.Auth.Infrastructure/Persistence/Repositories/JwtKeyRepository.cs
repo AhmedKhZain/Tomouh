@@ -1,6 +1,6 @@
 using MongoDB.Driver;
+using Tomouh.Auth.Application.Interfaces;
 using Tomouh.Auth.Domain.Entities;
-using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Auth.Infrastructure.Persistence.Contexts;
 
 namespace Tomouh.Auth.Infrastructure.Persistence.Repositories;

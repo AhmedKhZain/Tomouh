@@ -1,10 +1,8 @@
-﻿using Google.Apis.Auth;
+using Google.Apis.Auth;
 using MediatR;
 using Tomouh.Auth.Application.Interfaces;
-using Tomouh.Auth.Domain.Interfaces;
 using Tomouh.Shared.Kernel.Models;
 using Tomouh.Shared.Kernel.ResultOf;
-using Tomouh.Shared.Kernel.ResultOf.Errors;
 using static Tomouh.Auth.Application.Common.AuthenticationCommon;
 
 namespace Tomouh.Auth.Application.Commands.AddExternalLogin;
@@ -21,7 +19,7 @@ public sealed class AddExternalLoginCommandHandler(
     {
         try
         {
-            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken);
+            var user = await _userRepository.GetByIdAsync(_currentUser.Id.Value, cancellationToken: cancellationToken);
             if (user is null)
             {
                 return AuthenticationErrors.UserNotFound;
@@ -36,7 +34,7 @@ public sealed class AddExternalLoginCommandHandler(
             var existingUserWithLogin = await _userRepository.GetByProviderSubjectIdAsync(
                 providerName,
                 payload.SubjectId,
-                cancellationToken);
+                cancellationToken: cancellationToken);
 
             if (existingUserWithLogin is not null)
             {
@@ -46,7 +44,7 @@ public sealed class AddExternalLoginCommandHandler(
             var addResult = user.AddExternalLogin(providerName, payload.SubjectId);
             if (addResult.IsFailure)
             {
-                return addResult.Errors!;
+                return addResult.Error!;
             }
 
             return Done.Created;

@@ -1,17 +1,19 @@
-﻿using Asp.Versioning;
+using Asp.Versioning;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Tomouh.Auth.Api.Filters;
 using Tomouh.Auth.Application.Commands.AddExternalLogin;
-using Tomouh.Auth.Application.Commands.AddOrUpdateProfileMetadata;
-using Tomouh.Auth.Application.Commands.AddProfile;
+using Tomouh.Auth.Application.Commands.AddOrUpdateMetadata;
 using Tomouh.Auth.Application.Commands.ConfirmEmail;
 using Tomouh.Auth.Application.Commands.RemoveExternalLogin;
-using Tomouh.Auth.Application.Commands.RemoveProfileMetadata;
+using Tomouh.Auth.Application.Commands.RemoveMetadata;
+using Tomouh.Auth.Application.Commands.SetFieldVisibility;
 using Tomouh.Auth.Application.Commands.UpdateUserData;
 using Tomouh.Auth.Contracts.Requests;
+using Tomouh.Auth.Contracts.Responses;
 using Tomouh.Auth.Domain.Enums;
 using Tomouh.Shared.Kernel.Models;
+using Tomouh.Shared.Kernel.ResultOf;
 
 namespace Tomouh.Auth.Api.Controllers.V1;
 
@@ -20,20 +22,26 @@ namespace Tomouh.Auth.Api.Controllers.V1;
 [ApiController]
 public class UserDataController : ApiControllerBase
 {
-    private readonly ISender _sender;
+    private readonly IMediator _sender;
 
-    public UserDataController(CurrentUser? currentUser, ISender sender) : base(currentUser)
+    public UserDataController(CurrentUser? currentUser, IMediator sender) : base(currentUser)
     {
         _sender = sender;
     }
 
     /// <summary>
-    /// Links a new external OAuth provider account to the currently authenticated user profile.
+    /// Links a new external OAuth provider account to the currently authenticated user.
     /// </summary>
     /// <remarks>
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate link attempts.
     /// </remarks>
     [HttpPost("external-logins")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> AddExternalLogin(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -48,12 +56,18 @@ public class UserDataController : ApiControllerBase
     }
 
     /// <summary>
-    /// Unlinks an external OAuth provider account from the currently authenticated user profile.
+    /// Unlinks an external OAuth provider account from the currently authenticated user.
     /// </summary>
     /// <remarks>
     /// **Idempotent:** Yes. Unlinking an already missing provider yields the same result state.
     /// </remarks>
     [HttpDelete("external-logins/{provider}")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> RemoveExternalLogin(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -73,6 +87,11 @@ public class UserDataController : ApiControllerBase
     /// **Idempotent:** Yes. Submitting the exact same confirmation parameters multiple times safely maps to the same finalized verified outcome.
     /// </remarks>
     [HttpPost("confirm-email")]
+    [ProducesResponseType(typeof(ApiResponse<AuthenticationResult, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> ConfirmEmail(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -92,6 +111,12 @@ public class UserDataController : ApiControllerBase
     /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate update attempts.
     /// </remarks>
     [HttpPut("profile")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
     public async Task<IActionResult> UpdateProfile(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
@@ -107,61 +132,69 @@ public class UserDataController : ApiControllerBase
     }
 
     /// <summary>
-    /// Adds a new role profile to the currently authenticated user account.
+    /// Marks a single account field as public or private.
     /// </summary>
     /// <remarks>
-    /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate profile creation.
+    /// **Privacy:** Every field can be private, including the show name and the individual
+    /// name parts. Private fields are hidden from other users unless they hold the
+    /// 'User.ReadPrivates' permission.
     /// </remarks>
-    [HttpPost("profiles")]
-    [RequireIdempotencyHeader]
-    public async Task<IActionResult> AddProfile(
-        [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
-        [FromBody] AddProfileRequest request,
+    [HttpPut("privacy")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> SetFieldVisibility(
+        [FromBody] SetFieldVisibilityRequest request,
         CancellationToken cancellationToken = default
         )
     {
-        var command = new AddProfileCommand(request.Role, idempotencyKey);
+        var command = new SetFieldVisibilityCommand(request.Field, request.IsPublic);
         var result = await _sender.Send(command, cancellationToken);
         return MapResult(result);
     }
 
     /// <summary>
-    /// Adds or updates a metadata key-value pair on a specific role profile of the currently authenticated user.
+    /// Adds or updates a metadata key-value pair on the currently authenticated user.
     /// </summary>
-    /// <remarks>
-    /// **Idempotent:** Yes. Requires 'X-Idempotency-Key' header to prevent duplicate metadata operations.
-    /// </remarks>
-    [HttpPut("profiles/{role}/metadata")]
-    [RequireIdempotencyHeader]
-    public async Task<IActionResult> AddOrUpdateProfileMetadata(
-        [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
-        [FromRoute] Role role,
-        [FromBody] AddOrUpdateProfileMetadataRequest request,
+    [HttpPut("metadata")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> AddOrUpdateMetadata(
+        [FromBody] AddOrUpdateMetadataRequest request,
         CancellationToken cancellationToken = default
         )
     {
-        var command = new AddOrUpdateProfileMetadataCommand(
-            role, request.Key, request.Value, request.IsPublic, request.MetadataType, idempotencyKey);
+        var command = new AddOrUpdateMetadataCommand(
+            request.Key, request.Value, request.IsPublic, request.MetadataType);
         var result = await _sender.Send(command, cancellationToken);
         return MapResult(result);
     }
 
     /// <summary>
-    /// Removes a metadata key from a specific role profile of the currently authenticated user.
+    /// Removes a metadata key from the currently authenticated user.
     /// </summary>
-    /// <remarks>
-    /// **Idempotent:** Yes. Removing an already missing key yields the same result state.
-    /// </remarks>
-    [HttpDelete("profiles/{role}/metadata/{key}")]
+    [HttpDelete("metadata/{key}")]
+    [ProducesResponseType(typeof(ApiResponse<Done, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object?, object?>), StatusCodes.Status500InternalServerError)]
     [RequireIdempotencyHeader]
-    public async Task<IActionResult> RemoveProfileMetadata(
+    public async Task<IActionResult> RemoveMetadata(
         [FromHeader(Name = "X-Idempotency-Key")] Guid idempotencyKey,
-        [FromRoute] Role role,
         [FromRoute] string key,
         CancellationToken cancellationToken = default
         )
     {
-        var command = new RemoveProfileMetadataCommand(role, key, idempotencyKey);
+        var command = new RemoveMetadataCommand(key);
         var result = await _sender.Send(command, cancellationToken);
         return MapResult(result);
     }
